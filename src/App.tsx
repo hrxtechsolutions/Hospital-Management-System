@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { demoPassword, demoEmail, demoRoles, signIn, type Role } from './demo-auth'
+import { applyAction, canAct, dateLabel, due, money, nameOf, pharmacyStatus, roles, seedDemo, summary, visibleRows, type Action, type Area, type Entry, type RecordData, type Store } from './hospital-demo'
+import { actions, fieldsFor, mainAction, rowActions, success } from './hospital-forms'
 
 const paths = {
   pulse: 'M2 12h5l3-7 4 14 3-7h5',
@@ -50,11 +52,10 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
 const control = 'flex h-[52px] w-full items-center gap-3 rounded-[9px] border border-[#dce3eb] bg-white px-3.5 text-muted shadow-[0_1px_2px_#14294107] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20'
 const primary = 'flex min-h-12 w-full items-center justify-center gap-2.5 rounded-[9px] bg-primary px-4 py-3 text-sm font-semibold text-white shadow-[0_2px_4px_#0f6cbd27] transition-colors hover:bg-[#0b589d] disabled:cursor-not-allowed disabled:bg-[#526b83]'
 
-function Login({ onEnter }: { onEnter: (role: Role) => void }) {
+function Login({ onEnter, attempts, setAttempts }: { onEnter: (role: Role) => void; attempts: Record<string, number>; setAttempts: (value: Record<string, number>) => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [visible, setVisible] = useState(false)
-  const [attempts, setAttempts] = useState<Record<string, number>>({})
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState<'demo' | 'help' | 'password' | null>(null)
   const [role, setRole] = useState<Role>('Admin')
@@ -123,75 +124,217 @@ function Login({ onEnter }: { onEnter: (role: Role) => void }) {
   </main>
 }
 
-type PreviewModule = { title: string; icon: IconName; roles: Role[]; description: string; rows: [string, string, string][] }
-const modules: PreviewModule[] = [
-  { title: 'Users', icon: 'people', roles: ['Admin'], description: 'Staff users and workspace roles.', rows: [['Avery Morgan', 'Reception', 'Active'], ['Jordan Patel', 'Doctor', 'Active'], ['Lena Ortiz', 'Nurse', 'Active']] },
-  { title: 'Patients', icon: 'people', roles: ['Reception', 'Doctor', 'Nurse'], description: 'Sample patient directory and registration records.', rows: [['Maya Chen', 'PT-1042 · Outpatient', 'Active'], ['Daniel Brooks', 'PT-1043 · General medicine', 'Active'], ['Nina Shah', 'PT-1044 · Inpatient', 'Admitted']] },
-  { title: 'Doctors', icon: 'people', roles: ['Reception', 'Doctor', 'Nurse'], description: 'Clinician profiles and schedule previews.', rows: [['Dr. Jordan Patel', 'General medicine · Mon–Fri', 'Available'], ['Dr. Ellis Brown', 'Cardiology · Tue–Sat', 'Available']] },
-  { title: 'Appointments', icon: 'calendar', roles: ['Reception', 'Doctor', 'Nurse', 'Patient'], description: 'Review scheduled visits and their status.', rows: [['Maya Chen', '09:00 · General medicine', 'Confirmed'], ['Daniel Brooks', '10:30 · Cardiology', 'Pending'], ['Nina Shah', '13:15 · General medicine', 'Cancelled']] },
-  { title: 'Consultations', icon: 'file', roles: ['Doctor'], description: 'Preview consultations, prescriptions, and lab orders.', rows: [['Consultation CS-202', 'Maya Chen · Follow-up', 'Complete'], ['Consultation CS-203', 'Daniel Brooks · Initial visit', 'Pending']] },
-  { title: 'Nursing', icon: 'pulse', roles: ['Nurse', 'Doctor'], description: 'Review sample vitals entries.', rows: [['Vitals VT-031', 'Nina Shah · Ward A', 'Complete'], ['Vitals VT-032', 'Maya Chen · Outpatient', 'Pending']] },
-  { title: 'Lab', icon: 'file', roles: ['Lab', 'Doctor', 'Patient'], description: 'Review sample lab orders and reports.', rows: [['Complete blood count', 'Maya Chen · LAB-301', 'Complete'], ['Lipid panel', 'Daniel Brooks · LAB-302', 'Pending']] },
-  { title: 'Pharmacy', icon: 'file', roles: ['Pharmacy'], description: 'Preview dispensing, stock, and expiry alerts.', rows: [['Stock line RX-101', '84 units · Shelf A1', 'Available'], ['Stock line RX-102', '12 units · Shelf B1', 'Expiring'], ['Prescription RX-348', 'Maya Chen · Outpatient', 'Dispensed']] },
-  { title: 'Admissions', icon: 'bed', roles: ['Nurse', 'Reception', 'Doctor'], description: 'Preview bed allocation, transfers, and discharge status.', rows: [['Bed A-01', 'Nina Shah · Ward A', 'Occupied'], ['Bed A-02', 'Ward A', 'Available'], ['Bed B-01', 'Ward B', 'Available']] },
-  { title: 'Billing', icon: 'file', roles: ['Cashier', 'Patient'], description: 'Review sample bills, payments, and receipts.', rows: [['Invoice INV-108', 'Maya Chen · Card', 'Paid'], ['Invoice INV-109', 'Daniel Brooks · UPI part payment', 'Part paid'], ['Invoice INV-110', 'Nina Shah · Cash', 'Pending']] },
-  { title: 'Reports', icon: 'grid', roles: ['Cashier'], description: 'Preview hospital revenue and occupancy summaries.', rows: [['Revenue summary', 'Example period · ₹24,500', 'Complete'], ['Bed occupancy', 'Example ward · 1 of 3 beds', 'Complete']] },
+type Page = 'Overview' | Area | 'Reports'
+const pages: Record<Page, { icon: IconName; description: string; noun: string }> = {
+  Overview: { icon: 'grid', description: 'A live view of your sample hospital workspace.', noun: 'Overview' },
+  Users: { icon: 'shield', description: 'Manage staff profiles, workspace roles, and demo account status.', noun: 'Staff directory' },
+  Patients: { icon: 'people', description: 'Register patients and review their visit history.', noun: 'Patient directory' },
+  Doctors: { icon: 'people', description: 'Browse clinician profiles and manage working hours.', noun: 'Medical staff' },
+  Appointments: { icon: 'calendar', description: 'Book, review, and cancel visits without double booking.', noun: 'Appointment schedule' },
+  Consultations: { icon: 'file', description: 'Record assessments and send prescriptions or lab orders to the right team.', noun: 'Consultation log' },
+  Nursing: { icon: 'pulse', description: 'Record and review patient vital signs.', noun: 'Vitals log' },
+  Lab: { icon: 'file', description: 'Track test orders and publish results to the patient portal.', noun: 'Lab orders and results' },
+  Pharmacy: { icon: 'file', description: 'Review stock, monitor expiry, and dispense prescriptions.', noun: 'Pharmacy records' },
+  Admissions: { icon: 'bed', description: 'Manage bed availability, patient transfers, and discharges.', noun: 'Ward and bed management' },
+  Billing: { icon: 'file', description: 'Create bills, record full or partial payments, and review receipts.', noun: 'Billing records' },
+  Reports: { icon: 'grid', description: 'Review revenue and bed occupancy across the demo workspace.', noun: 'Operational summary' },
+}
+const navGroups: { label: string; items: Page[] }[] = [
+  { label: 'Workspace', items: ['Overview', 'Patients', 'Doctors', 'Appointments'] },
+  { label: 'Clinical care', items: ['Consultations', 'Nursing', 'Lab', 'Pharmacy', 'Admissions'] },
+  { label: 'Administration', items: ['Billing', 'Reports', 'Users'] },
 ]
+const segments: Partial<Record<Area, string[]>> = { Pharmacy: ['Stock', 'Order'], Admissions: ['Bed', 'History'], Billing: ['Bill', 'Receipt'] }
+const segmentLabels: Record<string, string> = { Stock: 'Inventory', Order: 'Dispensing', Bed: 'Bed board', History: 'Admission history', Bill: 'Invoices', Receipt: 'Receipts' }
+const patientLabels: Partial<Record<Page, string>> = { Overview: 'Patient portal', Appointments: 'My appointments', Lab: 'My lab reports', Billing: 'My bills' }
+const secondary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-canvas'
+const inputClass = 'min-h-11 w-full rounded-lg border border-[#dce3eb] bg-white px-3 py-2 text-sm text-ink'
+const panel = 'rounded-xl border border-line bg-white shadow-[0_1px_2px_#14294108]'
 
-function Workspace({ role, onExit }: { role: Role; onExit: () => void }) {
-  const patient = role === 'Patient'
-  const allowed = modules.filter((module) => role === 'Admin' || module.roles.includes(role))
-  const [selected, setSelected] = useState('Overview')
+function Badge({ value }: { value: string }) {
+  const color = ['Pending', 'Expiring', 'Part paid', 'Low stock', 'Occupied'].includes(value) ? 'bg-amber-50 text-[#92400e]' : ['Cancelled', 'Locked', 'Expired', 'Out of stock'].includes(value) ? 'bg-red-50 text-[#B91C1C]' : 'bg-[#e8f5ed] text-[#166534]'
+  return <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${color}`}>{value}</span>
+}
+
+function describe(db: Store, area: Area, row: Entry): [string, string][] {
+  const d = row.data
+  const person = nameOf(db, 'Patients', d.patient)
+  const date = d.date ? dateLabel(d.date) : ''
+  switch (area) {
+    case 'Users': return [['Role', d.role], ['Email', d.email]]
+    case 'Patients': return [['Email', d.email], ['Phone', d.phone], ['Date of birth', dateLabel(d.dob)]]
+    case 'Doctors': return [['Specialty', d.specialty], ['Working days', d.days], ['Hours', `${d.start}–${d.end}`]]
+    case 'Appointments': return [['Patient', person], ['Visit', `${date} · ${d.time}`], ['Doctor', nameOf(db, 'Doctors', d.doctor)]]
+    case 'Consultations': return [['Patient', person], ['Diagnosis', d.diagnosis], ['Visit date', date], ['Notes', d.notes], ['Prescription', d.prescription], ['Lab order', d.lab]]
+    case 'Nursing': return [['Patient', person], ['Blood pressure', `${d.pressure} mmHg`], ['Recorded', date], ['Pulse', `${d.pulse} bpm`], ['Temperature', `${d.temperature} °C`], ['Oxygen saturation', `${d.oxygen}%`]]
+    case 'Lab': return [['Patient', person], ['Ordered', date], ['Result notes', d.result], ['Consultation', d.consultation]]
+    case 'Pharmacy': return d.kind === 'Stock' ? [['Quantity', `${d.quantity} units`], ['Expires', dateLabel(d.expiry)], ['Batch', d.batch]] : [['Patient', person], ['Item', nameOf(db, 'Pharmacy', d.stock)], ['Quantity', `${d.quantity} units`], ['Dispensed on', date]]
+    case 'Admissions': return d.kind === 'Bed' ? [['Ward', d.ward], ['Patient', d.patient ? person : 'Unassigned'], ['Admitted', date]] : [['Patient', person], ['Date', date], ['From bed', d.from], ['To bed', d.to]]
+    case 'Billing': return d.kind === 'Bill' ? [['Patient', person], ['Balance due', money(due(row))], ['Total', money(Number(d.total))], ['Paid', money(Number(d.paid))], ['Date', date]] : [['Patient', person], ['Amount', money(Number(d.amount))], ['Method', d.method], ['Invoice', d.bill], ['Date', date]]
+  }
+}
+
+function downloadCsv(filename: string, rows: string[][]) {
+  const text = rows.map((row) => row.map((cell) => `"${(/^[=+\-@\t\r]/.test(cell) ? `'${cell}` : cell).replaceAll('"', '""')}"`).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function RecordTable({ db, area, rows, onOpen }: { db: Store; area: Area; rows: Entry[]; onOpen: (id: string) => void }) {
+  if (!rows.length) return <p className="p-6 text-sm text-muted">No records match this view. Try clearing your search or changing the filter.</p>
+  const columns = describe(db, area, rows[0])
+  return <table className="w-full table-fixed text-left text-sm">
+    <thead className="bg-canvas text-muted"><tr><th scope="col" className="w-[39%] p-3 font-medium sm:w-[32%] sm:p-4">Record</th><th scope="col" className="w-[35%] p-3 font-medium sm:w-[24%] sm:p-4">{columns[0][0]}</th><th scope="col" className="hidden w-[24%] p-4 font-medium sm:table-cell">{columns[1][0]}</th><th scope="col" className="p-2 font-medium sm:p-4">Status</th></tr></thead>
+    <tbody>{rows.map((row) => {
+      const info = describe(db, area, row)
+      return <tr key={row.id} className="border-t border-line hover:bg-[#fcfdff]"><td className="px-3 py-1 wrap-anywhere sm:px-4"><button type="button" className="min-h-11 rounded py-2 text-left font-semibold text-primary hover:underline" onClick={() => onOpen(row.id)}>{row.name}<span className="mt-0.5 block text-sm font-normal text-muted">{row.id}</span></button></td><td className="p-3 wrap-anywhere text-ink sm:p-4">{info[0][1] || '—'}</td><td className="hidden p-4 wrap-anywhere text-muted sm:table-cell">{info[1][1] || '—'}</td><td className="p-2 wrap-anywhere sm:p-4"><Badge value={area === 'Pharmacy' ? pharmacyStatus(row) : row.data.status} /></td></tr>
+    })}</tbody>
+  </table>
+}
+
+function Reports({ db }: { db: Store }) {
+  const stats = summary(db)
+  const occupancy = stats.beds ? Math.round(stats.occupied / stats.beds * 100) : 0
+  const statsCards = [['Collected revenue', money(stats.revenue)], ['Outstanding balance', money(stats.outstanding)], ['Bed occupancy', `${occupancy}%`]]
+  const breakdown = ['Cash', 'Card', 'UPI'].map((method) => ({ method, total: stats.payments.filter((row) => row.data.method === method).reduce((sum, row) => sum + Number(row.data.amount), 0) }))
+  return <div className="grid gap-5">
+    <div className="grid gap-3 sm:grid-cols-3">{statsCards.map(([label, value]) => <div key={label} className={`${panel} p-5`}><p className="text-sm font-medium text-muted">{label}</p><p className="mt-2 text-2xl font-bold tracking-tight">{value}</p></div>)}</div>
+    <div className="grid gap-5 xl:grid-cols-2">
+      <article className={`${panel} p-5 sm:p-6`}><h2 className="font-semibold">Revenue by payment method</h2><p className="mt-1 text-sm text-muted">Totals from receipts recorded in this demo.</p><div className="mt-6 grid gap-4">{breakdown.map(({ method, total }) => <div key={method}><div className="mb-2 flex justify-between gap-3 text-sm"><span>{method}</span><strong>{money(total)}</strong></div><div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[#edf2f7]"><div className="h-full rounded-full bg-primary" style={{ width: `${stats.revenue ? 100 * total / stats.revenue : 0}%` }} /></div></div>)}</div></article>
+      <article className={`${panel} p-5 sm:p-6`}><h2 className="font-semibold">Bed occupancy by ward</h2><p className="mt-1 text-sm text-muted">{stats.occupied} occupied · {stats.vacant} available</p><div className="mt-6 grid gap-4">{[...new Set(db.Admissions.filter((row) => row.data.kind === 'Bed').map((row) => row.data.ward))].map((ward) => { const beds = db.Admissions.filter((row) => row.data.ward === ward); const occupied = beds.filter((row) => row.data.status === 'Occupied').length; return <div key={ward}><div className="mb-2 flex justify-between gap-3 text-sm"><span>{ward}</span><strong>{occupied} of {beds.length}</strong></div><div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[#edf2f7]"><div className="h-full rounded-full bg-secondary" style={{ width: `${100 * occupied / beds.length}%` }} /></div></div> })}</div></article>
+    </div>
+  </div>
+}
+
+function WorkflowForm({ action, row, db, role, onClose, onSave }: { action: Action; row?: Entry; db: Store; role: Role; onClose: () => void; onSave: (db: Store) => void }) {
+  const [error, setError] = useState('')
+  const fields = fieldsFor(action, db, role, row)
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries()) as RecordData
+    const result = applyAction(db, role, action, values, row?.id)
+    if (!result.ok) return setError(result.error)
+    onSave(result.store)
+  }
+  const title = action === 'userStatus' && row ? (row.data.status === 'Active' ? 'Lock account' : 'Unlock account') : actions[action]
+  return <Dialog title={title} onClose={onClose}>
+    {row && <p className="mb-4 text-sm text-muted">{row.name} · {row.id}{action === 'payment' ? ` · ${money(due(row))} due` : ''}</p>}
+    {action === 'appointment' && <p className="mb-4 text-sm text-muted">Visits are 30 minutes. The time you select is the start of the visit.</p>}
+    {!fields.length && <p className="mb-5 text-sm leading-6 text-muted">Confirm this change to the sample record. It only affects this demo session.</p>}
+    <form onSubmit={submit} className="grid gap-4">
+      {fields.map(({ key, label, type, options, optional, initial, min, max, step }) => <label key={key} className="grid gap-1.5 text-sm font-semibold">{label}{optional && <span className="sr-only"> (optional)</span>}{type === 'select' ? <select className={inputClass} name={key} required={!optional} defaultValue={initial ?? ''}><option value="">{options?.length ? 'Select an option' : 'No options available'}</option>{options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : type === 'textarea' ? <textarea name={key} required={!optional} maxLength={2000} rows={3} className={inputClass} defaultValue={initial} /> : <input name={key} type={type} required={!optional} min={min} max={max} step={step} maxLength={180} className={inputClass} defaultValue={initial} />}</label>)}
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-[#B91C1C]">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2 pt-1"><button type="button" className={secondary} onClick={onClose}>{fields.length ? 'Cancel' : 'Go back'}</button><button type="submit" className={`${primary} w-auto`}>{title}</button></div>
+    </form>
+  </Dialog>
+}
+
+function RecordDetails({ area, row, role, db, onClose, onAction, onDownload }: { area: Area; row: Entry; role: Role; db: Store; onClose: () => void; onAction: (action: Action) => void; onDownload: (filename: string, rows: string[][]) => void }) {
+  const info = describe(db, area, row)
+  const historyAreas: Area[] = ['Appointments', 'Consultations', 'Nursing', 'Lab', 'Admissions', 'Billing']
+  const history = area === 'Patients' ? historyAreas.flatMap((item) => visibleRows(db, item, role).filter((record) => record.data.patient === row.id).map((record) => ({ id: record.id, name: record.name, type: item, date: record.data.date }))).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')) : []
+  const receiptRows = area === 'Billing' && row.data.kind === 'Bill' ? visibleRows(db, 'Billing', role).filter((item) => item.data.bill === row.id) : []
+  const receipt = (item: Entry) => onDownload(`${item.id}-receipt.csv`, [['Receipt', item.id], ...describe(db, 'Billing', item)])
+  return <Dialog title={row.name} onClose={onClose}>
+    <div className="mb-5 flex items-center justify-between gap-3"><span className="text-sm text-muted">{row.id}</span><Badge value={area === 'Pharmacy' ? pharmacyStatus(row) : row.data.status} /></div>
+    <dl className="grid gap-3 text-sm">{info.filter(([, value]) => value).map(([label, value]) => <div key={label} className="border-b border-line pb-2"><dt className="font-semibold">{label}</dt><dd className="mt-1 whitespace-pre-wrap wrap-anywhere text-muted">{value}</dd></div>)}</dl>
+    {area === 'Patients' && <div className="mt-5"><h3 className="font-semibold">Patient history</h3>{history.length ? <ul className="mt-2 grid gap-2">{history.map((item) => <li key={item.id} className="rounded-lg bg-canvas p-3 text-sm"><strong>{item.name}</strong><span className="mt-1 block text-muted">{item.type}{item.date ? ` · ${dateLabel(item.date)}` : ''}</span></li>)}</ul> : <p className="mt-2 text-sm text-muted">No history is visible for this patient in your role.</p>}</div>}
+    {receiptRows.length > 0 && <div className="mt-5"><h3 className="font-semibold">Payment receipts</h3><div className="mt-2 grid gap-2">{receiptRows.map((item) => <button type="button" key={item.id} className={`${secondary} justify-between`} onClick={() => receipt(item)}><span>{item.id} · {item.data.method}</span><span>{money(Number(item.data.amount))}</span></button>)}</div></div>}
+    <div className="mt-5 flex flex-wrap gap-2">
+      {rowActions(area, row).filter((action) => canAct(role, action)).map((action) => <button type="button" key={action} className={secondary} onClick={() => onAction(action)}>{action === 'userStatus' ? row.data.status === 'Active' ? 'Lock account' : 'Unlock account' : actions[action]}</button>)}
+      {area === 'Billing' && row.data.kind === 'Receipt' && <button type="button" className={secondary} onClick={() => receipt(row)}>Download receipt</button>}
+      {area === 'Lab' && row.data.status === 'Published' && <button type="button" className={secondary} onClick={() => onDownload(`${row.id}-report.csv`, [['Test', row.name], ...info])}>Download report</button>}
+    </div>
+  </Dialog>
+}
+
+function Workspace({ role, db, onChange, onExit }: { role: Role; db: Store; onChange: (db: Store) => void; onExit: () => void }) {
+  const [page, setPage] = useState<Page>('Overview')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
+  const [segment, setSegment] = useState('')
   const [navOpen, setNavOpen] = useState(false)
-  const [detail, setDetail] = useState<[string, string, string] | null>(null)
+  const [detail, setDetail] = useState<string | null>(null)
+  const [form, setForm] = useState<{ action: Action; row?: Entry } | null>(null)
   const [toast, setToast] = useState('')
-  const active = allowed.find((module) => module.title === selected)
-  const rows = (active ?? allowed.find((module) => module.title === 'Appointments') ?? allowed[0]).rows.filter((row) => !patient || row[0] === 'Maya Chen' || row[1].startsWith('Maya Chen'))
-  const filtered = rows.filter((row) => (!filter || row[2] === filter) && row.join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-  function select(title: string) { setSelected(title); setFilter(''); setQuery(''); setToast(''); setNavOpen(false) }
-  function exportReport() {
-    const csv = [['Record', 'Details', 'Status'], ...filtered].map((row) => row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(',')).join('\r\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'carepoint-sample-report.csv'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    setToast('Sample CSV downloaded.')
+  const patient = role === 'Patient'
+  const permitted = (item: Page) => item === 'Overview' || role === 'Admin' || roles[item].includes(role)
+  const label = (item: Page) => patient ? patientLabels[item] ?? item : item
+  const area = page === 'Reports' ? undefined : page === 'Overview' ? (['Appointments', 'Patients', 'Lab', 'Pharmacy', 'Billing', 'Consultations', 'Nursing'] as Area[]).find(permitted) : page
+  const kinds = area ? segments[area] : undefined
+  const currentKind = segment || kinds?.[0]
+  const action = page === 'Overview' && patient ? 'appointment' : page === 'Overview' || page === 'Reports' ? undefined : mainAction[page]
+  const rows = area ? visibleRows(db, area, role).filter((row) => !currentKind || row.data.kind === currentKind) : []
+  const statusFor = (row: Entry) => area === 'Pharmacy' ? pharmacyStatus(row) : row.data.status
+  const statuses = [...new Set(rows.map(statusFor))]
+  const filtered = rows.filter((row) => (!filter || statusFor(row) === filter) && [row.id, row.name, statusFor(row), ...describe(db, area!, row).map(([, value]) => value)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const detailRow = rows.find((row) => row.id === detail)
+  const cards = (patient ? ['Appointments', 'Lab', 'Billing'] : ['Patients', 'Appointments', 'Admissions', 'Billing', 'Lab', 'Pharmacy', 'Nursing']).filter((item) => permitted(item as Area)).slice(0, 4) as Area[]
+  const stats = summary(db)
+  const expiryAlerts = page === 'Pharmacy' ? db.Pharmacy.filter((row) => row.data.kind === 'Stock' && ['Expiring', 'Expired'].includes(pharmacyStatus(row))).length : 0
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(''), 4500)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  function select(next: Page) {
+    if (!permitted(next)) return
+    setPage(next); setFilter(''); setSegment(''); setQuery(''); setNavOpen(false); setDetail(null)
+  }
+  function download(filename: string, report: string[][]) { downloadCsv(filename, report); setToast('CSV downloaded.') }
+  function exportReports() {
+    const beds = db.Admissions.filter((row) => row.data.kind === 'Bed')
+    download('carepoint-operational-report.csv', [['Metric', 'Value'], ['Collected revenue (INR)', (stats.revenue / 100).toFixed(2)], ['Outstanding balance (INR)', (stats.outstanding / 100).toFixed(2)], ['Occupied beds', String(stats.occupied)], ['Available beds', String(stats.vacant)], [], ['Bed', 'Ward', 'Status'], ...beds.map((row) => [row.name, row.data.ward, row.data.status])])
   }
   return <main className="min-h-dvh bg-canvas text-ink lg:grid lg:grid-cols-[248px_1fr]">
-    <aside id="workspace-nav" className={`${navOpen ? 'flex' : 'hidden'} flex-col gap-6 border-r border-line bg-white p-5 lg:flex`}>
+    <aside className="hidden flex-col gap-6 border-r border-line bg-white p-5 lg:flex">
       <Brand />
-      <nav aria-label="Workspace" className="grid gap-1">
-        {[{ title: 'Overview', icon: 'grid' as const }, ...allowed].map(({ title, icon }) => <button key={title} type="button" onClick={() => select(title)} aria-current={selected === title ? 'page' : undefined} className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-medium ${selected === title ? 'bg-[#eaf4fc] text-[#105e9e]' : 'text-muted hover:bg-canvas'}`}><Icon name={icon} size={18} />{title}</button>)}
+      <nav aria-label="Workspace" className="grid gap-4">
+        {navGroups.map((group) => { const items = group.items.filter(permitted); return items.length ? <div key={group.label} className="grid gap-1"><p className="px-3 text-xs font-semibold tracking-wider text-muted uppercase">{group.label}</p>{items.map((item) => <button key={item} type="button" onClick={() => select(item)} aria-current={page === item ? 'page' : undefined} className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-medium ${page === item ? 'bg-[#eaf4fc] font-semibold text-[#105e9e]' : 'text-muted hover:bg-canvas'}`}><Icon name={pages[item].icon} size={18} />{label(item)}</button>)}</div> : null })}
       </nav>
     </aside>
     <div className="min-w-0">
       <header className="flex flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-3 sm:px-7">
         <button type="button" aria-label="Toggle workspace navigation" aria-controls="workspace-nav" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)} className="grid size-11 place-items-center rounded-lg border border-line lg:hidden"><Icon name="menu" /></button>
-        <label className="order-last flex min-h-11 w-full max-w-md items-center gap-2 rounded-lg border border-line px-3 text-muted sm:order-none"><Icon name="search" size={18} /><span className="sr-only">Search visible records</span><input className="w-full min-w-0 bg-transparent py-2 text-sm text-ink" value={query} placeholder="Search visible records…" onChange={(event) => setQuery(event.target.value)} /></label>
+        {page !== 'Reports' && <label className="order-last flex min-h-11 w-full max-w-md items-center gap-2 rounded-lg border border-line px-3 text-muted sm:order-none"><Icon name="search" size={18} /><span className="sr-only">Search visible records</span><input className="w-full min-w-0 rounded bg-transparent py-2 text-sm text-ink" value={query} placeholder="Search visible records…" onChange={(event) => setQuery(event.target.value)} /></label>}
         <div className="ml-auto flex items-center gap-3"><span className="rounded-full bg-[#e6f4f2] px-3 py-1 text-sm font-medium text-secondary">{role} preview</span><button type="button" className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-primary hover:bg-canvas" onClick={onExit}><Icon name="exit" size={18} /> Sign out</button></div>
+        <nav id="workspace-nav" aria-label="Mobile workspace" className={`${navOpen ? 'grid' : 'hidden'} order-last w-full grid-cols-2 gap-1 border-t border-line pt-2 lg:hidden`}>{navGroups.flatMap((group) => group.items).filter(permitted).map((item) => <button key={item} type="button" onClick={() => select(item)} aria-current={page === item ? 'page' : undefined} className={`min-h-11 rounded-lg px-2 text-left text-sm font-medium ${page === item ? 'bg-[#eaf4fc] text-primary' : 'text-muted hover:bg-canvas'}`}>{label(item)}</button>)}</nav>
       </header>
       <section className="mx-auto max-w-[1340px] p-4 sm:p-7 lg:p-9">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><div><p className="mb-2 text-xs font-semibold tracking-widest text-primary uppercase">CarePoint demo workspace</p><h1 className="text-3xl font-bold tracking-tight">{active?.title ?? (patient ? 'Patient portal' : 'Workspace overview')}</h1><p className="mt-2 text-sm text-muted">{active?.description ?? 'Explore your role’s workspace using fictional sample records.'}</p></div>{active?.title === 'Reports' && <button type="button" className={`${primary} w-auto`} onClick={exportReport}>Export CSV</button>}</div>
-        {!active && <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{allowed.slice(0, 3).map((module) => <button type="button" key={module.title} onClick={() => select(module.title)} className="rounded-xl border border-line bg-white p-5 text-left hover:border-primary"><span className="mb-3 grid size-10 place-items-center rounded-lg bg-[#eaf4fc] text-primary"><Icon name={module.icon} /></span><span className="block text-2xl font-bold">{module.rows.filter((row) => !patient || row[0] === 'Maya Chen' || row[1].startsWith('Maya Chen')).length}</span><span className="text-sm text-muted">{module.title}</span></button>)}</div>}
-        {toast && <p role="status" className="mb-4 rounded-lg bg-green-50 p-3 text-sm text-[#15803D]">{toast}</p>}
-        <div className="rounded-xl border border-line bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4"><h2 className="font-semibold">{active ? 'Sample records' : 'Recent activity'}</h2><select aria-label="Filter by status" value={filter} onChange={(event) => setFilter(event.target.value)} className="min-h-11 rounded-lg border border-line bg-white px-3 text-sm"><option value="">All statuses</option>{[...new Set(rows.map((row) => row[2]))].map((status) => <option key={status}>{status}</option>)}</select></div>
-          <table className="w-full table-fixed text-left text-sm"><thead className="bg-canvas text-muted"><tr><th scope="col" className="w-[37%] p-3 font-medium sm:p-4">Record</th><th scope="col" className="w-[36%] p-3 font-medium sm:p-4">Details</th><th scope="col" className="p-3 font-medium sm:p-4">Status</th></tr></thead><tbody>{filtered.map((row) => <tr key={row[0]} className="border-t border-line"><td className="px-3 wrap-anywhere sm:px-4"><button type="button" onClick={() => setDetail(row)} className="min-h-11 rounded py-2 text-left font-semibold text-primary hover:underline">{row[0]}</button></td><td className="p-3 wrap-anywhere text-muted sm:p-4">{row[1]}</td><td className="p-2 sm:p-4"><span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${['Pending', 'Expiring', 'Part paid'].includes(row[2]) ? 'bg-amber-50 text-[#92400e]' : row[2] === 'Cancelled' ? 'bg-red-50 text-[#B91C1C]' : 'bg-green-50 text-[#15803D]'}`}>{row[2]}</span></td></tr>)}</tbody></table>
-          {!filtered.length && <p className="p-5 text-sm text-muted">No records match your search and filters.</p>}
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><div><p className="mb-2 text-xs font-semibold tracking-widest text-primary uppercase">{patient ? 'Patient workspace' : 'CarePoint demo workspace'}</p><h1 className="text-3xl font-bold tracking-tight">{page === 'Overview' && !patient ? 'Workspace overview' : label(page)}</h1><p className="mt-2 text-sm text-muted">{page === 'Overview' && patient ? 'View your appointments, published lab reports, and bills in one place.' : pages[page].description}</p></div>
+          {action && canAct(role, action) && <button type="button" className={`${primary} w-auto`} onClick={() => setForm({ action })}><span aria-hidden="true" className="text-lg leading-none">+</span>{actions[action]}</button>}
+          {page === 'Reports' && <button type="button" className={`${primary} w-auto`} onClick={exportReports}>Export CSV</button>}
         </div>
-        <p className="mt-5 text-sm text-muted">UI preview only · No patient information is stored.</p>
+        {page === 'Overview' && <>
+          <div className="relative isolate mb-5 overflow-hidden rounded-xl bg-[#0b3457] px-5 py-6 text-white sm:px-7 sm:py-7"><svg aria-hidden="true" viewBox="0 0 270 100" className="absolute inset-y-0 right-3 -z-10 hidden h-full w-[45%] text-[#236489] sm:block"><path d="M0 66h78l13-18 15 36 23-68 22 61 12-11h107" fill="none" stroke="currentColor" strokeWidth="2" /></svg><p className="mb-2 text-xs font-semibold tracking-widest text-[#95e7d7] uppercase">Workspace at a glance</p><h2 className="text-2xl font-semibold tracking-tight">{patient ? 'Welcome, Maya Chen' : 'Hospital operations'}</h2><p className="mt-2 text-sm text-[#e1ebf5]">{new Intl.DateTimeFormat('en', { dateStyle: 'full' }).format(new Date())}</p></div>
+          <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{cards.map((item) => { const all = visibleRows(db, item, role); const value = item === 'Admissions' ? `${stats.occupied} / ${stats.beds}` : item === 'Billing' && !patient ? money(stats.revenue) : all.filter((row) => row.data.kind !== 'Receipt').length; return <button type="button" key={item} onClick={() => select(item)} className={`${panel} p-4 text-left hover:border-primary`}><span className="mb-3 grid size-10 place-items-center rounded-lg bg-[#eaf4fc] text-primary"><Icon name={pages[item].icon} size={19} /></span><span className="block text-2xl font-bold tracking-tight">{value}</span><span className="text-sm text-muted">{item === 'Admissions' ? 'Occupied beds' : item === 'Billing' && !patient ? 'Collected revenue' : label(item)}</span></button> })}</div>
+        </>}
+        {toast && <div role="status" className="fixed right-4 bottom-4 z-10 flex w-[min(26rem,calc(100%-2rem))] items-center justify-between gap-2 rounded-xl border border-[#b8ddc7] bg-[#e8f5ed] px-4 py-1 text-sm font-medium text-[#166534] shadow-lg"><span>{toast}</span><button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg" aria-label="Dismiss notification" onClick={() => setToast('')}><Icon name="close" size={17} /></button></div>}
+        {page === 'Reports' && <Reports db={db} />}
+        {expiryAlerts > 0 && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-[#92400e]"><strong>{expiryAlerts} stock {expiryAlerts === 1 ? 'batch needs' : 'batches need'} attention.</strong> Expired batches can’t be dispensed. Filter Inventory by status to review them.</p>}
+        {area && <div className={panel}>
+          {kinds && <div className="flex flex-wrap gap-1 border-b border-line px-3 py-2" aria-label="Record view">{kinds.map((kind) => <button key={kind} type="button" aria-pressed={currentKind === kind} className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${currentKind === kind ? 'bg-[#eaf4fc] text-primary' : 'text-muted hover:bg-canvas'}`} onClick={() => { setSegment(kind); setFilter('') }}>{segmentLabels[kind]}</button>)}</div>}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4"><div><h2 className="font-semibold">{page === 'Overview' && area === 'Appointments' ? 'Appointment activity' : pages[area].noun}</h2><p className="mt-1 text-sm text-muted">{filtered.length} of {rows.length} records</p></div><select aria-label="Filter by status" value={filter} onChange={(event) => setFilter(event.target.value)} className={`${inputClass} w-auto`}><option value="">All statuses</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></div>
+          <RecordTable db={db} area={area} rows={filtered} onOpen={setDetail} />
+        </div>}
+        <p className="mt-5 text-sm text-muted">Demo workspace · Fictional data only. Changes reset when you reload.</p>
       </section>
     </div>
-    {detail && <Dialog title={detail[0]} onClose={() => setDetail(null)}><dl className="space-y-4 text-sm"><div><dt className="font-semibold">Details</dt><dd className="mt-1 text-muted">{detail[1]}</dd></div><div><dt className="font-semibold">Status</dt><dd className="mt-1 text-muted">{detail[2]}</dd></div></dl><button type="button" className={`${primary} mt-5`} onClick={() => setDetail(null)}>Done</button></Dialog>}
+    {!form && area && detailRow && <RecordDetails area={area} row={detailRow} role={role} db={db} onClose={() => setDetail(null)} onAction={(next) => setForm({ action: next, row: detailRow })} onDownload={download} />}
+    {form && <WorkflowForm action={form.action} row={form.row} db={db} role={role} onClose={() => setForm(null)} onSave={(next) => { onChange(next); setToast(success[form.action]); setFilter(''); setQuery(''); setForm(null) }} />}
   </main>
 }
 
 export default function App() {
   const [activeRole, setActiveRole] = useState<Role | null>(null)
+  const [db, setDb] = useState(seedDemo)
+  const [attempts, setAttempts] = useState<Record<string, number>>({})
   function changeRole(role: Role | null) { setActiveRole(role); window.scrollTo(0, 0) }
-  return activeRole ? <Workspace role={activeRole} onExit={() => changeRole(null)} /> : <Login onEnter={changeRole} />
+  return activeRole ? <Workspace role={activeRole} db={db} onChange={setDb} onExit={() => changeRole(null)} /> : <Login onEnter={changeRole} attempts={attempts} setAttempts={setAttempts} />
 }
