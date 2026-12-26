@@ -24,6 +24,9 @@ const field = (key: string, label: string, type = "text", extra: Partial<Field> 
   ...extra,
 });
 export const actions: Record<Action, string> = {
+  refund: "Issue refund",
+  noShow: "Mark no-show",
+  reviewLab: "Enter results",
   editUser: "Edit staff profile",
   editPatient: "Edit patient",
   editDoctor: "Edit doctor",
@@ -62,6 +65,9 @@ export const mainAction: Partial<Record<Area, Action>> = {
   Billing: "bill",
 };
 export const success: Record<Action, string> = {
+  refund: "Refund recorded. Balance adjusted.",
+  noShow: "No-show recorded.",
+  reviewLab: "Result sent for verification.",
   editUser: "Staff profile updated.",
   editPatient: "Patient updated.",
   editDoctor: "Doctor updated.",
@@ -100,9 +106,13 @@ export function rowActions(area: Area, row: Entry): Action[] {
     case "Doctors":
       return ["schedule", "editDoctor"];
     case "Appointments":
-      return row.data.status === "Confirmed" ? ["reschedule", "complete", "cancel"] : [];
+      return row.data.status === "Confirmed" ? ["reschedule", "complete", "noShow", "cancel"] : [];
     case "Lab":
-      return row.data.status === "Pending" ? ["result"] : [];
+      return row.data.status === "Pending"
+        ? ["reviewLab"]
+        : row.data.status === "In review"
+          ? ["result"]
+          : [];
     case "Pharmacy":
       return row.data.kind === "Stock"
         ? ["restock"]
@@ -112,7 +122,11 @@ export function rowActions(area: Area, row: Entry): Action[] {
     case "Admissions":
       return row.data.status === "Occupied" ? ["transfer", "discharge"] : [];
     case "Billing":
-      return row.data.kind === "Bill" && due(row) > 0 ? ["payment"] : [];
+      return row.data.kind === "Bill" && due(row) > 0
+        ? ["payment"]
+        : row.data.kind === "Receipt" && +row.data.amount > Number(row.data.refunded || 0)
+          ? ["refund"]
+          : [];
     default:
       return [];
   }
@@ -159,8 +173,17 @@ export function fieldsFor(action: Action, db: Store, role: Role, row?: Entry): F
       return [
         name,
         field("dob", "Date of birth", "date", { max: dateAt() }),
+        field("blood", "Blood group", "select", {
+          options: options(["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"]),
+          optional: true,
+        }),
         { ...email, optional: true },
         field("phone", "Phone number", "tel", { optional: true }),
+        field("address", "Home address", "text", { optional: true }),
+        field("emergency", "Emergency contact", "text", { optional: true }),
+        field("insurance", "Insurance provider", "text", { optional: true }),
+        field("allergies", "Known allergies", "text", { optional: true }),
+        field("conditions", "Existing conditions", "textarea", { optional: true }),
       ];
     case "doctor":
       return [name, field("specialty", "Specialty"), ...schedule];
@@ -171,7 +194,11 @@ export function fieldsFor(action: Action, db: Store, role: Role, row?: Entry): F
     case "consultation":
       return [
         patient,
-        field("diagnosis", "Diagnosis or assessment", "textarea"),
+        field("subjective", "Subjective · patient concerns", "textarea", { optional: true }),
+        field("objective", "Objective · findings", "textarea", { optional: true }),
+        field("diagnosis", "Assessment · diagnosis", "textarea"),
+        field("plan", "Plan", "textarea", { optional: true }),
+        field("followup", "Follow-up date", "date", { min: dateAt(), optional: true }),
         field("notes", "Visit notes", "textarea", { optional: true }),
         field("stock", "Prescription item", "select", {
           optional: true,
@@ -194,8 +221,30 @@ export function fieldsFor(action: Action, db: Store, role: Role, row?: Entry): F
       ];
     case "labOrder":
       return [patient, field("name", "Test name")];
+    case "reviewLab":
+      return [
+        field("result", "Result notes", "textarea"),
+        field("reference", "Reference range", "text", { optional: true }),
+        field("flag", "Flag", "select", { options: options(["Not flagged", "Review required"]) }),
+      ];
     case "result":
-      return [field("result", "Result notes", "textarea")];
+      return [
+        field("result", "Verify report before publishing", "textarea", {
+          initial: row?.data.result,
+        }),
+      ];
+    case "discharge":
+      return [field("summary", "Discharge summary", "textarea")];
+    case "refund":
+      return [
+        {
+          ...amount,
+          max: row
+            ? ((+row.data.amount - Number(row.data.refunded || 0)) / 100).toFixed(2)
+            : undefined,
+        },
+        field("reason", "Refund reason", "textarea"),
+      ];
     case "stock":
       return [
         field("name", "Item name"),
@@ -221,7 +270,7 @@ export function fieldsFor(action: Action, db: Store, role: Role, row?: Entry): F
     case "transfer":
       return [bed];
     case "bill":
-      return [patient, field("name", "Service or charge description"), amount];
+      return [patient];
     case "payment":
       return [
         { ...amount, max: row ? (due(row) / 100).toFixed(2) : undefined },

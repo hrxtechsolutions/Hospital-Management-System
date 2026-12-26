@@ -1,8 +1,23 @@
-import Booking from "./Booking";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { demoPassword, demoEmail, demoRoles, signIn, type Role } from "./demo-auth";
+import Analytics from "./Analytics";
+import { lazy, Suspense } from "react";
+const Desk = lazy(() => import("./Desk"));
+const Calendar = lazy(() => import("./Views").then((m) => ({ default: m.Calendar })));
+const WardBoard = lazy(() => import("./Views").then((m) => ({ default: m.WardBoard })));
 import {
-  applyAction,
+  updateDesk,
+  canOpen,
+  isDesk,
+  deskNames,
+  desks,
+  seedOperations,
+  seedWorkspace,
+  type DeskName,
+  type Operations,
+} from "./operations";
+
+import { useEffect, useState } from "react";
+import { demoEmail, demoRoles, type Role } from "./demo-auth";
+import {
   canAct,
   dateLabel,
   due,
@@ -10,389 +25,30 @@ import {
   nameOf,
   pharmacyStatus,
   roles,
-  seedDemo,
+  dateAt,
   summary,
   visibleRows,
   type Action,
   type Area,
   type Entry,
-  type RecordData,
   type Store,
 } from "./hospital-demo";
-import { actions, fieldsFor, mainAction, rowActions, success } from "./hospital-forms";
+import { actions, mainAction, rowActions, success } from "./hospital-forms";
 
-const paths = {
-  doctor:
-    "M4 3v5a5 5 0 0 0 10 0V3M3 3h3m6 0h3M9 13v2a5 5 0 0 0 10 0v-3m2-2a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
-  flask: "M9 3h6m-5 0v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8",
-  capsule: "M5 19a5 5 0 0 1 0-7l7-7a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7 0ZM8.5 8.5l7 7",
-  wallet: "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2M2 10h20M6 15h4",
-  chart: "M3 3v18h18M8 16v-4m5 4V5m5 11V9",
-  history: "M3 10a9 9 0 1 1 1 7M3 4v6h6m3-3v5l3 2",
-  plus: "M12 5v14M5 12h14",
-  chevron: "m9 6 6 6-6 6",
-  pulse: "M2 12h5l3-7 4 14 3-7h5",
-  mail: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm-2 3 10 6L22 8",
-  lock: "M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zm2 0V7a4 4 0 1 1 8 0v4m-4 4v2",
-  eye: "M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
-  hidden:
-    "m3 3 18 18M10 6.2c.6-.1 1.3-.2 2-.2 6.4 0 10 6 10 6a16 16 0 0 1-2.7 3.1M6.3 7.6A17 17 0 0 0 2 12s3.6 6 10 6c1.4 0 2.7-.3 3.8-.7",
-  arrow: "M4 12h15m-6-6 6 6-6 6",
-  external: "M6 18 18 6M8 6h10v10",
-  help: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM9 9a3 3 0 1 1 4 2.8c-.7.4-1 1-1 2.2m0 3h.01",
-  shield: "m12 22 5-3.5a8 8 0 0 0 3-6.5V6l-8-4-8 4v6a8 8 0 0 0 3 6.5zM9 12l2 2 4-4",
-  grid: "M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z",
-  people:
-    "M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4m-7-7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zm5-3a3.5 3.5 0 0 1 0 7",
-  calendar: "M5 5h14a2 2 0 0 1 2 2v13H3V7a2 2 0 0 1 2-2zm2-2v4m10-4v4M3 10h18",
-  file: "M14 3H5v18h14V8zm0 0v5h5M8 12h8m-8 4h8",
-  bed: "M3 6v14m18 0v-8a2 2 0 0 0-2-2h-6v6m-10 0h18M6 10h4v3H6z",
-  search: "M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0zm-2 4 6 6",
-  close: "m6 6 12 12M18 6 6 18",
-  exit: "M10 4H4v16h6m-1-8h12m-4-4 4 4-4 4",
-  menu: "M3 6h18M3 12h18M3 18h18",
-} as const;
-
-type IconName = keyof typeof paths;
-function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
-  return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.65"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0"
-    >
-      <path d={paths[name]} />
-    </svg>
-  );
-}
-
-function Brand() {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="grid size-11 place-items-center rounded-[13px] bg-primary text-white shadow-sm">
-        <Icon name="pulse" size={27} />
-      </span>
-      <div>
-        <div className="text-[21px] leading-6 font-bold tracking-[-.045em] text-ink">
-          CarePoint<span className="text-primary">.</span>
-        </div>
-        <div className="mt-0.5 text-sm leading-4 text-muted">Hospital Management</div>
-      </div>
-    </div>
-  );
-}
-
-function Dialog({
-  title,
-  children,
-  onClose,
-}: {
-  title: string;
-  children: ReactNode;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => {
-      dialog?.close();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      aria-labelledby="dialog-title"
-      onCancel={onClose}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="m-auto max-h-[90dvh] w-[min(94vw,500px)] overflow-y-auto rounded-2xl border border-line bg-white p-6 text-ink shadow-2xl backdrop:bg-[#101f35]/55 sm:p-7"
-    >
-      <div className="mb-4 flex items-center justify-between gap-4">
-        <h2 id="dialog-title" className="text-xl font-semibold tracking-tight">
-          {title}
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close dialog"
-          className="grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-canvas"
-        >
-          <Icon name="close" />
-        </button>
-      </div>
-      {children}
-    </dialog>
-  );
-}
-
-const control =
-  "flex h-[52px] w-full items-center gap-3 rounded-[9px] border border-[#dce3eb] bg-white px-3.5 text-muted shadow-[0_1px_2px_#14294107] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20";
-const primary =
-  "flex min-h-12 w-full items-center justify-center gap-2.5 rounded-[9px] bg-primary px-4 py-3 text-sm font-semibold text-white shadow-[0_2px_4px_#0f6cbd27] transition-colors hover:bg-[#0b589d] disabled:cursor-not-allowed disabled:bg-[#526b83]";
-
-function Login({
-  onEnter,
-  attempts,
-  setAttempts,
-  users,
-}: {
-  users: Entry[];
-  onEnter: (role: Role) => void;
-  attempts: Record<string, number>;
-  setAttempts: (value: Record<string, number>) => void;
-}) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [visible, setVisible] = useState(false);
-  const [error, setError] = useState("");
-  const [dialog, setDialog] = useState<"demo" | "help" | "password" | null>(null);
-
-  const [imageFailed, setImageFailed] = useState(false);
-  const locked = (attempts[email.trim().toLowerCase()] ?? 0) >= 5;
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const result = signIn(email, password, attempts, users);
-    if (result.ok) {
-      setAttempts({ ...attempts, [email.trim().toLowerCase()]: 0 });
-      return onEnter(result.role);
-    }
-    setAttempts(result.attempts);
-    setError(result.message);
-  }
-
-  function enterPreview(role: Role) {
-    setEmail(demoEmail(role));
-    setVisible(false);
-    setPassword(demoPassword);
-    setError("");
-    setDialog(null);
-  }
-
-  return (
-    <main className="grid min-h-dvh bg-white lg:grid-cols-[49%_51%]">
-      <section className="flex min-h-dvh min-w-0 flex-col px-6 sm:px-10 lg:px-12 xl:px-[5vw]">
-        <header className="flex items-center pt-7 sm:pt-9 lg:pt-[42px]">
-          <Brand />
-        </header>
-        <div className="flex flex-1 items-center justify-center py-12 lg:py-8">
-          <div className="w-full max-w-[412px]">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-[#eaf4fc] px-3 py-1.5 text-xs font-semibold tracking-[.075em] text-[#105e9e] uppercase">
-              <span className="size-1.5 rounded-full bg-primary" /> Workspace sign-in
-            </div>
-            <h1 className="text-[36px] leading-[1.08] font-bold tracking-[-.055em] text-ink sm:text-[40px]">
-              Welcome back
-            </h1>
-            <p className="mt-3 text-[15px] leading-6 text-muted">
-              Sign in to your CarePoint workspace.
-            </p>
-            <form onSubmit={submit} className="mt-8">
-              <label htmlFor="email" className="mb-2 block text-sm font-semibold text-ink">
-                Email address
-              </label>
-              <div className={control}>
-                <Icon name="mail" size={18} />
-                <input
-                  id="email"
-                  type="email"
-                  autoComplete="username"
-                  required
-                  maxLength={254}
-                  placeholder="you@hospital.org"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    setError("");
-                  }}
-                  className="h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none! placeholder:text-muted"
-                />
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-2">
-                <label htmlFor="password" className="text-sm font-semibold text-ink">
-                  Password
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setDialog("password")}
-                  className="min-h-11 rounded text-right text-sm font-semibold text-primary hover:underline"
-                >
-                  Forgot password?
-                </button>
-              </div>
-              <div className={`${control} pr-1`}>
-                <Icon name="lock" size={18} />
-                <input
-                  id="password"
-                  type={visible ? "text" : "password"}
-                  autoComplete="current-password"
-                  required
-                  maxLength={128}
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    setError("");
-                  }}
-                  className="h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none! placeholder:text-muted"
-                />
-                <button
-                  type="button"
-                  onClick={() => setVisible(!visible)}
-                  aria-label={visible ? "Hide password" : "Show password"}
-                  className="grid size-11 place-items-center rounded-lg hover:bg-canvas"
-                >
-                  <Icon name={visible ? "hidden" : "eye"} size={18} />
-                </button>
-              </div>
-              {(error || locked) && (
-                <p
-                  role="alert"
-                  className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-[#B91C1C]"
-                >
-                  {error || "This demo account is locked for this page session."}
-                </p>
-              )}
-              <button type="submit" disabled={locked} className={`${primary} mt-6`}>
-                Sign in <Icon name="arrow" size={18} />
-              </button>
-            </form>
-            <div className="my-[22px] flex items-center gap-3 text-sm text-muted">
-              <span className="h-px flex-1 bg-line" /> Just exploring?{" "}
-              <span className="h-px flex-1 bg-line" />
-            </div>
-            <button
-              type="button"
-              onClick={() => setDialog("demo")}
-              className="flex min-h-12 w-full items-center justify-center gap-2.5 rounded-[9px] border border-[#dce3eb] px-4 py-3 text-sm font-semibold text-ink transition-colors hover:bg-canvas"
-            >
-              <Icon name="grid" size={16} /> Try a demo account <Icon name="external" size={15} />
-            </button>
-          </div>
-        </div>
-        <footer className="flex flex-wrap items-center justify-between gap-x-4 border-t border-line py-3 text-sm text-muted lg:mb-3">
-          <span>© {new Date().getFullYear()} CarePoint</span>
-          <button
-            type="button"
-            onClick={() => setDialog("help")}
-            className="flex min-h-11 items-center gap-2 rounded font-medium text-[#43566d] hover:text-primary"
-          >
-            <Icon name="help" size={17} /> Need help?
-          </button>
-        </footer>
-      </section>
-      <aside
-        aria-label="About CarePoint"
-        className="relative isolate mx-4 mb-4 hidden lg:flex min-h-[510px] flex-col justify-between overflow-hidden rounded-[24px] bg-[#092541] p-8 text-white sm:p-11 lg:my-4 lg:ml-0 lg:mr-4 lg:min-h-[calc(100dvh-2rem)] xl:p-12"
-      >
-        {!imageFailed && (
-          <img
-            src={`${import.meta.env.BASE_URL}carepoint-corridor.png`}
-            alt=""
-            onError={() => setImageFailed(true)}
-            className="absolute inset-0 -z-20 size-full object-cover object-[center_42%]"
-          />
-        )}
-        <div className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(5,25,47,.30),transparent_29%,rgba(5,24,46,.14)_46%,rgba(6,26,48,.95)_88%,#081c34)]" />
-        <div className="self-start rounded-full border border-white/35 bg-[#112c46]/60 backdrop-blur-md px-3.5 py-2 text-xs font-semibold tracking-[.1em] uppercase">
-          <span className="mr-2 inline-block size-2 rounded-full bg-[#65e7ce]" /> Hospital
-          operations
-        </div>
-        <div className="mt-40 max-w-[580px]">
-          <div className="mb-5 h-1 w-10 rounded-full bg-[#60dac2]" />
-          <h2 className="text-[clamp(2.35rem,3.15vw,3.55rem)] leading-[1.06] font-semibold tracking-[-.052em]">
-            Better care starts
-            <br />
-            with a <span className="text-[#80e5d1]">connected team.</span>
-          </h2>
-          <p className="mt-4 max-w-[420px] text-[15px] leading-[1.7] text-[#e1ebf5]">
-            One workspace for patients, clinicians, and hospital operations, from the first
-            appointment to discharge.
-          </p>
-          <div className="mt-7 flex items-center gap-2.5 border-t border-white/25 pt-5 text-sm font-medium text-[#e1ebf5]">
-            <Icon name="shield" size={19} /> 8 role-based workspaces
-          </div>
-        </div>
-      </aside>
-      {dialog === "demo" && (
-        <Dialog title="Try a demo account" onClose={() => setDialog(null)}>
-          <p className="text-sm leading-6 text-muted">
-            Choose a role to fill the sign-in form with sample credentials. No data is saved.
-          </p>
-          <div className="mt-5 grid grid-cols-2 gap-2">
-            {demoRoles.map((role, i) => (
-              <button
-                type="button"
-                key={role}
-                onClick={() => enterPreview(role)}
-                className="flex items-center gap-2 rounded-xl border border-line p-3 text-left text-sm font-semibold hover:border-primary hover:bg-sky-50"
-              >
-                <span className="text-primary">
-                  <Icon
-                    name={
-                      (
-                        [
-                          "shield",
-                          "calendar",
-                          "doctor",
-                          "pulse",
-                          "flask",
-                          "capsule",
-                          "wallet",
-                          "people",
-                        ] as const
-                      )[i]
-                    }
-                    size={18}
-                  />
-                </span>
-                {role}
-              </button>
-            ))}
-          </div>
-          <p className="mt-4 text-xs leading-5 text-muted">
-            Admin includes all staff pages. Choose Patient to see the patient portal.
-          </p>
-        </Dialog>
-      )}
-      {dialog === "password" && (
-        <Dialog title="Forgot your password?" onClose={() => setDialog(null)}>
-          <p className="text-sm leading-6 text-muted">
-            This prototype doesn’t send reset emails. Use a demo account to fill in sample
-            credentials, or reload the page to clear a demo lockout.
-          </p>
-          <button type="button" className={`${primary} mt-5`} onClick={() => setDialog("demo")}>
-            Choose a demo account
-          </button>
-        </Dialog>
-      )}
-      {dialog === "help" && (
-        <Dialog title="Using the CarePoint demo" onClose={() => setDialog(null)}>
-          <p className="text-sm leading-6 text-muted">
-            Select a demo role, fill the sample credentials, and sign in to explore the workspace.
-            Role access and the five-attempt lockout are simulated on this page. Don’t enter real
-            credentials or patient information.
-          </p>
-          <button type="button" className={`${primary} mt-5`} onClick={() => setDialog("demo")}>
-            Choose a demo account
-          </button>
-        </Dialog>
-      )}
-    </main>
-  );
-}
-
+import { Icon, Dialog, Badge, type IconName } from "./ui";
+const Login = lazy(() => import("./Login"));
+const primary = "btn action";
 type Activity = { role: Role; event: string; time: string };
-type Page = "Activity" | "Overview" | Area | "Reports";
-const pages: Record<Page, { icon: IconName; description: string; noun: string }> = {
+type Page = DeskName | "Settings" | "Activity" | "Overview" | Area | "Reports";
+const pages: Record<
+  Exclude<Page, DeskName>,
+  { icon: IconName; description: string; noun: string }
+> = {
+  Settings: {
+    icon: "settings",
+    description: "Display and role preferences for this session.",
+    noun: "Settings",
+  },
   Activity: {
     icon: "history",
     description: "Sign-ins and record changes in this tab. Reloading clears the log.",
@@ -459,11 +115,67 @@ const pages: Record<Page, { icon: IconName; description: string; noun: string }>
     noun: "Operational summary",
   },
 };
+const deskIcons: Record<DeskName, IconName> = {
+  "Visit queue": "clock",
+  Waitlist: "history",
+  Emergency: "cross",
+  "Operating rooms": "building",
+  Radiology: "pulse",
+  "Blood bank": "drop",
+  "Care plans": "file",
+  Handover: "history",
+  "Nursing tasks": "file",
+  Referrals: "external",
+  "Lab samples": "flask",
+  Insurance: "shield",
+  Suppliers: "building",
+  Procurement: "box",
+  "Staff shifts": "calendar",
+  "Leave requests": "clock",
+  Ambulance: "vehicle",
+  Housekeeping: "bed",
+  Documents: "file",
+};
 const navGroups: { label: string; items: Page[] }[] = [
-  { label: "Workspace", items: ["Overview", "Patients", "Doctors", "Appointments"] },
-  { label: "Clinical care", items: ["Consultations", "Nursing", "Lab", "Pharmacy", "Admissions"] },
-  { label: "Administration", items: ["Billing", "Reports", "Users", "Activity"] },
+  {
+    label: "Workspace",
+    items: ["Overview", "Appointments", "Visit queue", "Patients", "Doctors", "Waitlist"],
+  },
+  {
+    label: "Clinical care",
+    items: [
+      "Consultations",
+      "Nursing",
+      "Admissions",
+      "Lab",
+      "Pharmacy",
+      "Emergency",
+      "Operating rooms",
+      "Radiology",
+      "Blood bank",
+      "Care plans",
+      "Nursing tasks",
+      "Handover",
+      "Referrals",
+      "Lab samples",
+      "Documents",
+    ],
+  },
+  { label: "Finance", items: ["Billing", "Insurance", "Reports"] },
+  {
+    label: "Operations",
+    items: [
+      "Procurement",
+      "Suppliers",
+      "Ambulance",
+      "Housekeeping",
+      "Staff shifts",
+      "Leave requests",
+    ],
+  },
+  { label: "Administration", items: ["Users", "Activity", "Settings"] },
 ];
+const pageIcon = (item: Page) => (isDesk(item) ? deskIcons[item] : pages[item].icon);
 const segments: Partial<Record<Area, string[]>> = {
   Pharmacy: ["Stock", "Order"],
   Admissions: ["Bed", "History"],
@@ -489,19 +201,6 @@ const inputClass =
   "min-h-11 w-full rounded-lg border border-[#dce3eb] bg-white px-3 py-2 text-sm text-ink";
 const panel = "rounded-xl border border-line bg-white shadow-[0_1px_2px_#14294108]";
 
-function Badge({ value }: { value: string }) {
-  const color = ["Pending", "Expiring", "Part paid", "Low stock", "Occupied"].includes(value)
-    ? "bg-amber-50 text-[#92400e]"
-    : ["Cancelled", "Locked", "Expired", "Out of stock"].includes(value)
-      ? "bg-red-50 text-[#B91C1C]"
-      : "bg-[#e8f5ed] text-[#166534]";
-  return (
-    <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${color}`}>
-      {value}
-    </span>
-  );
-}
-
 function describe(db: Store, area: Area, row: Entry): [string, string][] {
   const d = row.data;
   const person = nameOf(db, "Patients", d.patient);
@@ -517,6 +216,12 @@ function describe(db: Store, area: Area, row: Entry): [string, string][] {
         ["Email", d.email],
         ["Phone", d.phone],
         ["Date of birth", dateLabel(d.dob)],
+        ["Blood group", d.blood],
+        ["Allergies", d.allergies],
+        ["Conditions", d.conditions],
+        ["Emergency contact", d.emergency],
+        ["Insurance", d.insurance],
+        ["Address", d.address],
       ];
     case "Doctors":
       return [
@@ -535,6 +240,10 @@ function describe(db: Store, area: Area, row: Entry): [string, string][] {
         ["Patient", person],
         ["Diagnosis", d.diagnosis],
         ["Visit date", date],
+        ["Subjective", d.subjective],
+        ["Objective", d.objective],
+        ["Plan", d.plan],
+        ["Follow-up", d.followup],
         ["Notes", d.notes],
         ["Prescription", d.prescription],
         ["Lab order", d.lab],
@@ -553,6 +262,8 @@ function describe(db: Store, area: Area, row: Entry): [string, string][] {
         ["Patient", person],
         ["Ordered", date],
         ["Result notes", d.result],
+        ["Reference range", d.reference],
+        ["Flag", d.flag],
         ["Consultation", d.consultation],
       ];
     case "Pharmacy":
@@ -580,6 +291,7 @@ function describe(db: Store, area: Area, row: Entry): [string, string][] {
             ["Date", date],
             ["From bed", d.from],
             ["To bed", d.to],
+            ["Discharge summary", d.summary],
           ];
     case "Billing":
       return d.kind === "Bill"
@@ -588,6 +300,7 @@ function describe(db: Store, area: Area, row: Entry): [string, string][] {
             ["Balance due", money(due(row))],
             ["Total", money(Number(d.total))],
             ["Paid", money(Number(d.paid))],
+            ["Line items", d.items],
             ["Date", date],
           ]
         : [
@@ -595,6 +308,8 @@ function describe(db: Store, area: Area, row: Entry): [string, string][] {
             ["Amount", money(Number(d.amount))],
             ["Method", d.method],
             ["Invoice", d.bill],
+            ["Refund reason", d.reason],
+            ["Refunded", d.refunded ? money(+d.refunded) : ""],
             ["Date", date],
           ];
   }
@@ -636,13 +351,15 @@ function RecordTable({
       </div>
     );
   const columns = describe(db, area, rows[0]);
-  const identity = ["Users", "Patients", "Doctors"].includes(area);
+  const appointments = area === "Appointments";
+  const identity = appointments || ["Users", "Patients", "Doctors"].includes(area);
+  if (appointments) columns[0] = ["Visit type", ""];
   return (
     <table className="block w-full table-fixed text-left text-sm md:table">
       <thead className="hidden bg-canvas text-xs text-muted md:table-header-group">
         <tr>
           <th scope="col" className="w-[30%] p-4 font-medium">
-            {identity ? "Name" : area === "Appointments" ? "Visit" : "Record"}
+            {appointments ? "Patient" : identity ? "Name" : "Record"}
           </th>
           {columns.slice(0, 3).map(([label]) => (
             <th key={label} scope="col" className="p-3 font-medium">
@@ -657,7 +374,9 @@ function RecordTable({
       <tbody className="block md:table-row-group">
         {rows.map((row, index) => {
           const info = describe(db, area, row);
-          const initials = row.name
+          const display = appointments ? info[0][1] : row.name;
+          if (appointments) info[0] = ["Visit type", row.name];
+          const initials = display
             .replace(/^Dr\.\s*/, "")
             .split(/\s+/)
             .slice(0, 2)
@@ -687,8 +406,10 @@ function RecordTable({
                     </span>
                   )}
                   <span>
-                    {row.name}
-                    <span className="mt-1 block text-xs font-normal text-muted">{row.id}</span>
+                    {display}
+                    <span className="mt-1 block text-xs font-normal text-muted">
+                      {appointments ? row.data.patient : row.id}
+                    </span>
                   </span>
                 </button>
               </td>
@@ -787,85 +508,64 @@ function Dashboard({
   const shown = metrics.slice(0, 4);
   return (
     <>
-      <div className="relative isolate mb-5 overflow-hidden rounded-2xl bg-linear-to-r from-[#092c4c] to-[#0d527b] px-5 py-6 text-white sm:px-7 sm:py-7">
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 330 150"
-          className="absolute inset-y-0 right-0 -z-10 hidden h-full w-[41%] text-[#59cecf]/50 sm:block"
-        >
-          <defs>
-            <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
-              <circle cx="2" cy="2" r="1" fill="#ffffff" opacity=".18" />
-            </pattern>
-          </defs>
-          <rect width="330" height="150" fill="url(#dots)" />
-          <path
-            d="M0 82h86l14-20 17 46 22-85 22 105 19-66 11 20h53"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-          />
-          <circle cx="244" cy="82" r="6" fill="#80e5d1" />
-        </svg>
-        <p className="mb-2 text-xs font-semibold tracking-wider text-[#95e7d7] uppercase">
-          {new Intl.DateTimeFormat("en", { dateStyle: "full" }).format(new Date())}
-        </p>
-        <h1 className="text-[28px] font-semibold tracking-tight">
-          {patient
-            ? `Welcome, ${db.Patients[0].name}`
-            : role === "Admin"
-              ? "Hospital overview"
-              : `${role} overview`}
-        </h1>
-        <div className="mt-5 flex flex-wrap gap-2">
-          {shortcuts[role].map((action, i) => (
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1>
+            {patient
+              ? `Welcome, ${db.Patients[0].name}`
+              : role === "Admin"
+                ? "Hospital overview"
+                : role + " dashboard"}
+          </h1>
+          <p className="mt-1.5 flex items-center gap-2 text-sm text-muted">
+            <Icon name="calendar" size={15} />
+            {new Intl.DateTimeFormat("en-US", { dateStyle: "full" }).format(new Date())}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {shortcuts[role]
+            .slice(0, 2)
+            .reverse()
+            .map((action) => (
+              <button
+                className={`btn ${action === shortcuts[role][0] ? "action" : ""}`}
+                key={action}
+                onClick={() => start(action)}
+              >
+                <Icon name={action === "appointment" ? "calendar" : "plus"} size={17} />
+                {actions[action]}
+              </button>
+            ))}
+        </div>
+      </div>
+      {role === "Admin" ? (
+        <Analytics db={db} select={select} />
+      ) : (
+        <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {shown.map(([area, label, value]) => (
             <button
-              key={action}
-              type="button"
-              onClick={() => start(action)}
-              className={`flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${i === 0 ? "bg-white text-[#105e9e] hover:bg-sky-50" : "border border-white/35 bg-[#103e60] hover:bg-[#165784]"}`}
+              key={label}
+              className="surface p-4 text-left hover:border-primary"
+              onClick={() => select(area)}
             >
-              <Icon name="plus" size={16} />
-              {actions[action]}
+              <span className="mb-3 block text-primary">
+                <Icon name={pageIcon(area)} />
+              </span>
+              <strong className="block text-2xl">{value}</strong>
+              <span className="text-sm text-muted">{label}</span>
             </button>
           ))}
         </div>
-      </div>
-      <div
-        className={`mb-6 grid grid-cols-2 gap-3 ${shown.length === 4 ? "xl:grid-cols-4" : shown.length === 3 ? "sm:grid-cols-3" : ""}`}
-      >
-        {shown.map(([area, label, value], i) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => select(area)}
-            className={`${panel} group min-w-0 p-4 text-left hover:border-primary hover:shadow-sm`}
-          >
-            <span className="flex items-center justify-between">
-              <span
-                className={`grid size-10 place-items-center rounded-xl ${["bg-sky-50 text-primary", "bg-teal-50 text-secondary", "bg-violet-50 text-violet-700", "bg-amber-50 text-amber-700"][i]}`}
-              >
-                <Icon name={pages[area].icon} />
-              </span>
-              <span className="text-slate-400 group-hover:text-primary">
-                <Icon name="external" size={16} />
-              </span>
-            </span>
-            <strong className="mt-3 block text-2xl tracking-tight wrap-anywhere">{value}</strong>
-            <span className="text-sm text-muted">{label}</span>
-          </button>
-        ))}
-      </div>
+      )}
     </>
   );
 }
-function Reports({ db }: { db: Store }) {
-  const stats = summary(db);
+
+function Reports({ db, stats }: { db: Store; stats: ReturnType<typeof summary> }) {
   const occupancy = stats.beds ? Math.round((stats.occupied / stats.beds) * 100) : 0;
   const statsCards = [
     ["Collected revenue", money(stats.revenue)],
-    ["Outstanding balance", money(stats.outstanding)],
+    ["Outstanding on period invoices", money(stats.outstanding)],
     ["Bed occupancy", `${occupancy}%`],
   ];
   const breakdown = ["Cash", "Card", "UPI"].map((method) => ({
@@ -887,7 +587,7 @@ function Reports({ db }: { db: Store }) {
       <div className="grid gap-5 xl:grid-cols-2">
         <article className={`${panel} p-5 sm:p-6`}>
           <h2 className="font-semibold">Revenue by payment method</h2>
-          <p className="mt-1 text-sm text-muted">Totals from receipts recorded in this demo.</p>
+          <p className="mt-1 text-sm text-muted">Receipts less refunds in the selected period.</p>
           <div className="mt-6 grid gap-4">
             {breakdown.map(({ method, total }) => (
               <div key={method}>
@@ -898,7 +598,9 @@ function Reports({ db }: { db: Store }) {
                 <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[#edf2f7]">
                   <div
                     className="h-full rounded-full bg-primary"
-                    style={{ width: `${stats.revenue ? (100 * total) / stats.revenue : 0}%` }}
+                    style={{
+                      width: `${stats.revenue ? Math.max(0, Math.min(100, (100 * total) / stats.revenue)) : 0}%`,
+                    }}
                   />
                 </div>
               </div>
@@ -942,144 +644,9 @@ function Reports({ db }: { db: Store }) {
   );
 }
 
-function WorkflowForm({
-  action,
-  row,
-  db,
-  role,
-  onClose,
-  onSave,
-}: {
-  action: Action;
-  row?: Entry;
-  db: Store;
-  role: Role;
-  onClose: () => void;
-  onSave: (db: Store) => void;
-}) {
-  const [error, setError] = useState("");
-  const [prescribing, setPrescribing] = useState(false);
-  const fields = fieldsFor(action, db, role, row).filter(
-    (field) => action !== "consultation" || field.key !== "quantity" || prescribing,
-  );
-  const noOptions = fields.find((f) => f.options && !f.optional && f.options.length === 0);
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget).entries()) as RecordData;
-    const result = applyAction(db, role, action, values, row?.id);
-    if (!result.ok) return setError(result.error);
-    onSave(result.store);
-  }
-  const title =
-    action === "userStatus" && row
-      ? row.data.status === "Active"
-        ? "Lock account"
-        : "Unlock account"
-      : actions[action];
-  return (
-    <Dialog title={title} onClose={onClose}>
-      {row && (
-        <p className="mb-4 text-sm text-muted">
-          {row.name} · {row.id}
-          {action === "payment" ? ` · ${money(due(row))} due` : ""}
-        </p>
-      )}
-      {action === "user" && (
-        <p className="mb-4 text-sm text-muted">
-          New staff can sign in with their demo email and the shared demo password:{" "}
-          <strong>{demoPassword}</strong>
-        </p>
-      )}
-      {!fields.length && action !== "reschedule" && (
-        <p className="mb-5 text-sm leading-6 text-muted">
-          Confirm this change to the sample record. It only affects this demo session.
-        </p>
-      )}
-      <form
-        onSubmit={submit}
-        onChange={(e) => {
-          setError("");
-          const input = e.target;
-          if (input instanceof HTMLSelectElement && input.name === "stock")
-            setPrescribing(!!input.value);
-        }}
-        className="workflow grid grid-cols-1 gap-4"
-      >
-        {(action === "appointment" || action === "reschedule") && (
-          <Booking db={db} visit={row} portal={role === "Patient"} />
-        )}
-        {fields.map(({ key, label, type, options, optional, initial, min, max, step }) => (
-          <label key={key} className="grid gap-1.5 text-sm font-semibold">
-            <span>
-              {label}
-              {optional && <span className="font-normal text-muted"> (optional)</span>}
-            </span>
-            {type === "select" ? (
-              <select
-                className={inputClass}
-                name={key}
-                required={!optional}
-                defaultValue={initial ?? ""}
-              >
-                <option value="">
-                  {options?.length ? "Select an option" : "No options available"}
-                </option>
-                {options?.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            ) : type === "textarea" ? (
-              <textarea
-                name={key}
-                required={!optional}
-                maxLength={2000}
-                rows={3}
-                className={inputClass}
-                defaultValue={initial}
-              />
-            ) : (
-              <input
-                name={key}
-                type={type}
-                required={!optional}
-                min={min}
-                max={max}
-                step={step}
-                maxLength={180}
-                className={inputClass}
-                defaultValue={initial}
-              />
-            )}
-          </label>
-        ))}
-        {noOptions && (
-          <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-            {noOptions.key === "bed"
-              ? "No free beds. Discharge a patient before assigning a bed."
-              : "All registered patients are already admitted."}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-[#B91C1C]">
-            {error}
-          </p>
-        )}
-        <div className="sticky -bottom-5 flex flex-wrap justify-end gap-2 border-t border-line bg-white py-3 sm:-bottom-7">
-          <button type="button" className={secondary} onClick={onClose}>
-            {fields.length ? "Cancel" : "Go back"}
-          </button>
-          <button type="submit" disabled={!!noOptions} className={`${primary} !w-auto`}>
-            {title}
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
+const WorkflowForm = lazy(() => import("./WorkflowForm"));
 function RecordDetails({
+  checkIn,
   area,
   row,
   role,
@@ -1094,9 +661,11 @@ function RecordDetails({
   db: Store;
   onClose: () => void;
   onAction: (action: Action) => void;
+  checkIn?: () => void;
   onDownload: (filename: string, rows: string[][]) => void;
 }) {
   const info = describe(db, area, row);
+  const [historyTab, setTab] = useState("All");
   const [downloaded, setDownloaded] = useState(false);
   const historyAreas: Area[] = [
     "Appointments",
@@ -1133,6 +702,17 @@ function RecordDetails({
   };
   return (
     <Dialog title={row.name} onClose={onClose}>
+      <button className="link mb-4 print:hidden" onClick={() => window.print()}>
+        <Icon name="print" size={17} />
+        Print{" "}
+        {area === "Billing"
+          ? row.data.kind === "Bill"
+            ? "invoice"
+            : "receipt"
+          : area === "Lab"
+            ? "report"
+            : "record"}
+      </button>
       <div className="mb-5 flex items-center justify-between gap-3">
         <span className="text-sm text-muted">{row.id}</span>
         <Badge value={area === "Pharmacy" ? pharmacyStatus(row) : row.data.status} />
@@ -1150,33 +730,67 @@ function RecordDetails({
       {area === "Patients" && (
         <div className="mt-5">
           <h3 className="font-semibold">Patient history</h3>
+          <div className="my-2 flex flex-wrap gap-1">
+            {["All", ...new Set(history.map((item) => item.type))].map((tab) => (
+              <button
+                key={tab}
+                className="tab"
+                aria-pressed={tab === historyTab}
+                onClick={() => setTab(tab)}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+          {historyTab === "Nursing" && (
+            <div className="mb-4 rounded-lg bg-sky-50 p-3">
+              <strong>Pulse trend · bpm</strong>
+              <div className="mt-2 flex h-24 items-end gap-2">
+                {history
+                  .filter((h) => h.type === "Nursing")
+                  .slice(0, 8)
+                  .reverse()
+                  .map((h) => (
+                    <span
+                      className="flex-1 rounded-t bg-sky-700 pt-1 text-center text-xs text-white"
+                      style={{ height: Math.min(100, +h.record.data.pulse) + "%" }}
+                      key={h.id}
+                    >
+                      {h.record.data.pulse}
+                    </span>
+                  ))}
+              </div>
+            </div>
+          )}
           {history.length ? (
             <ul className="mt-2 grid gap-2">
-              {history.map((item) => (
-                <li key={item.id} className="rounded-lg bg-canvas p-3 text-sm">
-                  <details>
-                    <summary className="cursor-pointer">
-                      <strong>{item.name}</strong>
-                      <span className="mt-1 block text-muted">
-                        {item.type}
-                        {item.date ? ` · ${dateLabel(item.date)}` : ""}
-                      </span>
-                    </summary>
-                    <div className="mt-3 grid gap-2">
-                      <div>
-                        <Badge value={item.record.data.status} />
+              {history
+                .filter((h) => historyTab === "All" || h.type === historyTab)
+                .map((item) => (
+                  <li key={item.id} className="rounded-lg bg-canvas p-3 text-sm">
+                    <details>
+                      <summary className="cursor-pointer">
+                        <strong>{item.name}</strong>
+                        <span className="mt-1 block text-muted">
+                          {item.type}
+                          {item.date ? ` · ${dateLabel(item.date)}` : ""}
+                        </span>
+                      </summary>
+                      <div className="mt-3 grid gap-2">
+                        <div>
+                          <Badge value={item.record.data.status} />
+                        </div>
+                        {describe(db, item.type, item.record)
+                          .filter(([key, val]) => key !== "Patient" && val)
+                          .map(([key, val]) => (
+                            <p key={key}>
+                              <strong>{key}:</strong> {val}
+                            </p>
+                          ))}
                       </div>
-                      {describe(db, item.type, item.record)
-                        .filter(([key, val]) => key !== "Patient" && val)
-                        .map(([key, val]) => (
-                          <p key={key}>
-                            <strong>{key}:</strong> {val}
-                          </p>
-                        ))}
-                    </div>
-                  </details>
-                </li>
-              ))}
+                    </details>
+                  </li>
+                ))}
             </ul>
           ) : (
             <p className="mt-2 text-sm text-muted">
@@ -1211,6 +825,11 @@ function RecordDetails({
         </div>
       )}
       <div className="mt-5 flex flex-wrap gap-2">
+        {checkIn && (
+          <button className="btn action" onClick={checkIn}>
+            Check in
+          </button>
+        )}
         {rowActions(area, row)
           .filter((action) => canAct(role, action))
           .map((action) => (
@@ -1249,13 +868,24 @@ function RecordDetails({
   );
 }
 
+type Restrictions = Partial<Record<Role, DeskName[]>>;
 function Workspace({
+  account,
+  ops,
+  setOps,
+  denied,
+  setDenied,
   role,
   db,
   onChange,
   onExit,
   activity,
 }: {
+  denied: Restrictions;
+  setDenied: (d: Restrictions) => void;
+  account: string;
+  ops: Operations;
+  setOps: (next: Operations) => void;
   activity: Activity[];
   role: Role;
   db: Store;
@@ -1272,24 +902,39 @@ function Workspace({
   const [toast, setToast] = useState("");
   const patient = role === "Patient";
   const permitted = (item: Page) =>
-    item === "Overview" || role === "Admin" || (item !== "Activity" && roles[item].includes(role));
-  const label = (item: Page) => (patient ? (patientLabels[item] ?? item) : item);
-  const area =
-    page === "Activity" || page === "Reports"
-      ? undefined
-      : page === "Overview"
-        ? (
-            [
-              "Appointments",
-              "Patients",
-              "Lab",
-              "Pharmacy",
-              "Billing",
-              "Consultations",
-              "Nursing",
-            ] as Area[]
-          ).find(permitted)
+    item === "Overview" ||
+    item === "Settings" ||
+    (isDesk(item)
+      ? canOpen(role, item) && !denied[role]?.includes(item) && !hidden.includes(item)
+      : role === "Admin" || (item !== "Activity" && roles[item].includes(role)));
+  const label = (item: Page) =>
+    patient
+      ? (patientLabels[item] ?? item)
+      : item === "Overview"
+        ? "Dashboard"
+        : item === "Activity"
+          ? "Activity log"
+          : item === "Lab"
+            ? "Laboratory"
+            : item;
+  const area: Area | undefined =
+    page === "Overview"
+      ? (
+          {
+            Admin: "Appointments",
+            Doctor: "Appointments",
+            Reception: "Appointments",
+            Nurse: "Nursing",
+            Lab: "Lab",
+            Pharmacy: "Pharmacy",
+            Cashier: "Billing",
+            Patient: "Appointments",
+          } as const
+        )[role]
+      : isDesk(page) || page === "Reports" || page === "Settings" || page === "Activity"
+        ? undefined
         : page;
+  const [hidden, setHidden] = useState<DeskName[]>([]);
   const kinds = area ? segments[area] : undefined;
   const currentKind = segment || kinds?.[0];
   const action = page !== "Overview" && area ? mainAction[area] : undefined;
@@ -1307,14 +952,18 @@ function Workspace({
     );
   const filtered = ordered.filter(
     (row) =>
+      (page !== "Overview" || area !== "Appointments" || row.data.status === "Confirmed") &&
       (!filter || statusFor(row) === filter) &&
-      [row.id, row.name, statusFor(row), ...describe(db, area!, row).map(([, value]) => value)]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+      (!query.trim() ||
+        [row.id, row.name, statusFor(row), ...describe(db, area!, row).map(([, value]) => value)]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())),
   );
   const detailRow = rows.find((row) => row.id === detail);
-  const stats = summary(db);
+  const [days, period] = useState(30);
+  const since = dateAt(1 - days);
+  const stats = summary({ ...db, Billing: db.Billing.filter((row) => row.data.date >= since) });
   const expiryAlerts =
     page === "Pharmacy"
       ? db.Pharmacy.filter(
@@ -1332,6 +981,11 @@ function Workspace({
   function select(next: Page) {
     if (!permitted(next)) return;
     window.scrollTo(0, 0);
+    if (navGroups[1].items.filter(permitted).slice(6).includes(next)) extend(true);
+    fold(folded.filter((group) => !navGroups.find((g) => g.label === group)?.items.includes(next)));
+    setView(next === "Admissions" ? "Board" : "List");
+    setIndex(0);
+    setSort("Default");
     setPage(next);
     setFilter("");
     setSegment("");
@@ -1347,6 +1001,16 @@ function Workspace({
     const beds = db.Admissions.filter((row) => row.data.kind === "Bed");
     download("carepoint-operational-report.csv", [
       ["Metric", "Value"],
+      ["Period starts", since],
+      ["Period ends", dateAt()],
+      ...["Cash", "Card", "UPI"].map((method) => [
+        method,
+        (
+          stats.payments
+            .filter((r) => r.data.method === method)
+            .reduce((t, r) => t + Number(r.data.amount), 0) / 100
+        ).toFixed(2),
+      ]),
       ["Collected revenue (INR)", (stats.revenue / 100).toFixed(2)],
       ["Outstanding balance (INR)", (stats.outstanding / 100).toFixed(2)],
       ["Occupied beds", String(stats.occupied)],
@@ -1356,235 +1020,777 @@ function Workspace({
       ...beds.map((row) => [row.name, row.data.ward, row.data.status]),
     ]);
   }
+  const [collapsed, collapse] = useState(false),
+    [folded, fold] = useState<string[]>([]);
+  const [overlay, show] = useState<"search" | "alerts" | "profile" | "card" | null>(null);
+  const [term, search] = useState(""),
+    [read, markRead] = useState<string[]>([]);
+  const [view, setView] = useState("List"),
+    [sort, setSort] = useState("Default"),
+    [index, setIndex] = useState(0);
+  const [compact, setCompact] = useState(false);
+  const [extended, extend] = useState(false);
+
+  const person = patient
+    ? db.Patients[0].name
+    : (db.Users.find((u) => u.data.email === account)?.name ?? role);
+  const initials = person
+    .split(" ")
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join("");
+  const navigation = navGroups.flatMap((g) => g.items).filter(permitted);
+  const alerts: { to: Page; message: string }[] = [];
+  function note(to: Page, count: number, message: string) {
+    if (permitted(to) && count) alerts.push({ to, message: `${count} ${message}` });
+  }
+  note(
+    "Appointments",
+    visibleRows(db, "Appointments", role).filter(
+      (r) => r.data.status === "Confirmed" && r.data.date >= dateAt(),
+    ).length,
+    "confirmed visits",
+  );
+  note(
+    "Lab",
+    visibleRows(db, "Lab", role).filter(
+      (r) => r.data.status === (patient ? "Published" : "Pending"),
+    ).length,
+    patient ? "published lab reports" : "tests awaiting results",
+  );
+  note(
+    "Pharmacy",
+    db.Pharmacy.filter((r) =>
+      ["Expired", "Expiring", "Low stock", "Out of stock"].includes(pharmacyStatus(r)),
+    ).length,
+    "inventory alerts",
+  );
+  note(
+    "Billing",
+    visibleRows(db, "Billing", role).filter((r) => r.data.kind === "Bill" && due(r) > 0).length,
+    "open invoices",
+  );
+  for (const name of deskNames)
+    note(
+      name,
+      ops[name].filter((row) => row.data.status !== desks[name].states.at(-1)).length,
+      `active · ${name}`,
+    );
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "k" &&
+        !document.querySelector("dialog[open]")
+      ) {
+        e.preventDefault();
+        show("search");
+        search("");
+      }
+    };
+    document.addEventListener("keydown", shortcut);
+    return () => document.removeEventListener("keydown", shortcut);
+  }, []);
+  const pageSize = compact ? 20 : 10;
+  if (sort !== "Default")
+    filtered.sort((a, b) =>
+      sort === "Name"
+        ? a.name.localeCompare(b.name)
+        : sort === "Status"
+          ? statusFor(a).localeCompare(statusFor(b))
+          : (b.data.date || "").localeCompare(a.data.date || ""),
+    );
+  const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1),
+    offset = Math.min(index, lastPage) * pageSize;
+  const go = (destination: Page) => {
+    select(destination);
+    show(null);
+  };
+  function navigationList(small: boolean) {
+    const narrow = collapsed && !small;
+    return navGroups.map((group) => {
+      const all = group.items.filter(permitted);
+      if (!all.length) return null;
+      const more = group.label === "Clinical care" && all.length > 6;
+      const items = more && !extended ? all.slice(0, 6) : all;
+      const closed = !narrow && folded.includes(group.label);
+      return (
+        <div key={group.label} className="mb-4 grid gap-0.5">
+          {!narrow && (
+            <button
+              className="flex items-center justify-between px-3 py-2 text-[10.5px] font-semibold tracking-[.11em] text-slate-500 uppercase"
+              aria-expanded={!closed}
+              onClick={() =>
+                fold(closed ? folded.filter((g) => g !== group.label) : [...folded, group.label])
+              }
+            >
+              {group.label}
+              <Icon name={closed ? "chevron" : "down"} size={14} />
+            </button>
+          )}
+          {!closed &&
+            items.map((item) => (
+              <button
+                key={item}
+                aria-label={label(item)}
+                title={label(item)}
+                aria-current={item === page ? "page" : undefined}
+                className={`nav-item ${narrow ? "justify-center" : ""}`}
+                onClick={() => select(item)}
+              >
+                <Icon name={pageIcon(item)} size={18} />
+                {!narrow && label(item)}
+                {!narrow && item === "Visit queue" && (
+                  <span className="ml-auto rounded bg-blue-50 px-2 text-xs text-primary">
+                    {ops[item].filter((r) => r.data.status === "Waiting").length}
+                  </span>
+                )}
+              </button>
+            ))}
+          {!closed && more && (
+            <button
+              className="nav-item text-primary"
+              title="More clinical pages"
+              onClick={() => {
+                extend(items.length < all.length);
+              }}
+            >
+              <Icon name={items.length < all.length ? "down" : "menu"} size={18} />
+              {!narrow && (items.length < all.length ? "More clinical pages" : "Show fewer")}
+            </button>
+          )}
+        </div>
+      );
+    });
+  }
+  const matches = (str: string) => str.toLowerCase().includes(term.trim().toLowerCase());
   return (
-    <main className="min-h-dvh bg-canvas text-ink lg:grid lg:grid-cols-[248px_1fr]">
-      <aside className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto border-r border-line bg-white p-5 lg:flex">
-        <Brand />
-        <nav aria-label="Workspace" className="grid gap-5">
-          {navGroups.map((group) => {
-            const items = group.items.filter(permitted);
-            return items.length ? (
-              <div key={group.label} className="grid gap-1">
-                <p className="px-3 text-xs font-semibold tracking-wider text-muted uppercase">
-                  {group.label}
-                </p>
-                {items.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => select(item)}
-                    aria-current={page === item ? "page" : undefined}
-                    className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-medium ${page === item ? "bg-[#eaf4fc] font-semibold text-[#105e9e]" : "text-muted hover:bg-canvas"}`}
-                  >
-                    <Icon name={pages[item].icon} size={18} />
-                    {label(item)}
-                  </button>
-                ))}
-              </div>
-            ) : null;
-          })}
+    <main
+      className={`workspace min-h-dvh bg-canvas text-ink lg:grid ${collapsed ? "lg:grid-cols-[76px_minmax(0,1fr)]" : "lg:grid-cols-[234px_minmax(0,1fr)]"}`}
+    >
+      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-white lg:flex">
+        <button
+          className="flex h-[72px] shrink-0 items-center gap-2.5 border-b border-line px-5"
+          aria-label="CarePoint home"
+          onClick={() => select("Overview")}
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-primary text-white">
+            <Icon name="pulse" size={25} />
+          </span>
+          {!collapsed && (
+            <b className="text-[22px] tracking-[-.05em]">
+              CarePoint<span className="text-primary">.</span>
+            </b>
+          )}
+        </button>
+        <nav aria-label="Workspace" className="min-h-0 flex-1 overflow-y-auto px-3 pt-3">
+          {navigationList(false)}
         </nav>
+        <div className="border-t border-line p-3">
+          <button
+            className="nav-item w-full"
+            aria-label="Settings"
+            onClick={() => select("Settings")}
+          >
+            <Icon name="settings" />
+            {!collapsed && "Settings"}
+          </button>
+        </div>
       </aside>
       <div className="min-w-0">
-        <header className="flex flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-3 sm:px-7">
+        <header className="sticky top-0 z-10 flex h-[72px] items-center gap-3 border-b border-line bg-white px-4 sm:gap-5 sm:px-7">
           <button
-            type="button"
-            aria-label="Toggle workspace navigation"
-            aria-controls="workspace-nav"
-            aria-expanded={navOpen}
-            onClick={() => setNavOpen(!navOpen)}
-            className="grid size-11 place-items-center rounded-lg border border-line lg:hidden"
+            aria-label="Open navigation"
+            className="lg:hidden"
+            onClick={() => setNavOpen(true)}
           >
             <Icon name="menu" />
           </button>
-          {page !== "Reports" && (
-            <label className="order-last flex min-h-11 w-full max-w-md items-center gap-2 rounded-lg border border-line px-3 text-muted sm:order-none">
-              <Icon name="search" size={18} />
-              <span className="sr-only">Search visible records</span>
-              <input
-                className="w-full min-w-0 rounded bg-transparent py-2 text-sm text-ink"
-                value={query}
-                type="search"
-                placeholder={`Search ${area?.toLowerCase() ?? "activity"}…`}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-          )}
-          <div className="ml-auto flex items-center gap-3">
-            <span className="rounded-full bg-[#e6f4f2] px-3 py-1 text-sm font-medium text-secondary">
-              {role} preview
-            </span>
-            <button
-              type="button"
-              className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-primary hover:bg-canvas"
-              onClick={onExit}
-            >
-              <Icon name="exit" size={18} /> Sign out
-            </button>
-          </div>
-          <nav
-            id="workspace-nav"
-            aria-label="Mobile workspace"
-            className={`${navOpen ? "grid" : "hidden"} order-last w-full grid-cols-2 gap-1 border-t border-line pt-2 lg:hidden`}
+          <button
+            aria-label="Collapse or expand sidebar"
+            className="hidden text-muted lg:block"
+            onClick={() => collapse(!collapsed)}
           >
-            {navGroups
-              .flatMap((group) => group.items)
-              .filter(permitted)
-              .map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => select(item)}
-                  aria-current={page === item ? "page" : undefined}
-                  className={`min-h-11 rounded-lg px-2 text-left text-sm font-medium ${page === item ? "bg-[#eaf4fc] text-primary" : "text-muted hover:bg-canvas"}`}
-                >
-                  {label(item)}
-                </button>
-              ))}
-          </nav>
+            <Icon name="panel" />
+          </button>
+          <button
+            className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-line bg-[#f7f9fb] px-3 text-left text-[13px] text-slate-500 sm:max-w-[450px]"
+            onClick={() => {
+              show("search");
+              search("");
+            }}
+          >
+            <Icon name="search" size={18} />
+            <span className="truncate">
+              Search{" "}
+              <span className="hidden sm:inline">
+                {patient ? "my records" : "patients, doctors, records"}…
+              </span>
+            </span>
+            <kbd className="ml-auto hidden rounded border border-line bg-white px-1.5 text-xs sm:block">
+              Ctrl K
+            </kbd>
+          </button>
+          <button
+            className="relative ml-auto p-2 text-muted"
+            aria-label="Notifications"
+            onClick={() => show("alerts")}
+          >
+            <Icon name="bell" size={22} />
+            {alerts.some((a) => !read.includes(a.message)) && (
+              <span className="absolute top-2 right-2 size-2 rounded-full bg-red-500 ring-2 ring-white" />
+            )}
+          </button>
+          <button
+            className="flex items-center gap-2.5 border-l border-line pl-3 text-left sm:pl-5"
+            aria-label="Account and sign out"
+            onClick={() => show("profile")}
+          >
+            <span className="grid size-9 place-items-center rounded-full bg-[#dcecff] text-sm font-semibold text-primary">
+              {initials}
+            </span>
+            <span className="hidden sm:grid">
+              <strong className="max-w-36 truncate text-sm font-semibold">{person}</strong>
+              <span className="text-xs text-muted">{role === "Admin" ? "Admin · Demo" : role}</span>
+            </span>
+            <Icon name="down" size={15} />
+          </button>
         </header>
-        <section className="mx-auto max-w-[1340px] p-4 sm:p-7 lg:p-9">
-          {page === "Overview" ? (
-            <Dashboard
-              db={db}
-              role={role}
-              select={select}
-              start={(action) => setForm({ action })}
-            />
-          ) : (
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <div className="max-w-xl">
-                <h1 className="text-3xl font-bold tracking-tight">
-                  {page === "Activity" ? "Activity log" : label(page)}
-                </h1>
-                <p className="mt-2 text-sm text-muted">
-                  {patient
-                    ? page === "Lab"
-                      ? "Open a published result to download your report."
-                      : page === "Billing"
-                        ? "View your charges and download payment receipts."
-                        : "Manage upcoming visits and review your appointment history."
-                    : pages[page].description}
-                </p>
-              </div>
-              {action && canAct(role, action) && (
-                <button
-                  type="button"
-                  className={`${primary} !w-auto`}
-                  onClick={() => setForm({ action })}
-                >
-                  <Icon name="plus" size={17} />
-                  {actions[action]}
-                </button>
-              )}
-              {page === "Reports" && (
-                <button type="button" className={`${primary} !w-auto`} onClick={exportReports}>
-                  Export CSV
-                </button>
-              )}
+        {navOpen && (
+          <Dialog title="CarePoint" onClose={() => setNavOpen(false)}>
+            {navigationList(true)}
+            <button className="nav-item" onClick={() => select("Settings")}>
+              Settings
+            </button>
+          </Dialog>
+        )}
+        {overlay === "card" && (
+          <Dialog title="CarePoint · Patient ID" onClose={() => show(null)}>
+            <div className="rounded-xl bg-sky-50 p-6">
+              <strong className="text-2xl">{person}</strong>
+              <p className="mt-3">
+                {db.Patients[0].id} · Born {dateLabel(db.Patients[0].data.dob)}
+              </p>
+              <p className="mt-2">
+                Emergency contact: {db.Patients[0].data.emergency || "Not listed"}
+              </p>
             </div>
-          )}
-          {page === "Activity" && (
-            <ol className={`${panel} divide-y divide-line`}>
-              {activity
-                .filter((a) =>
-                  `${a.role} ${a.time} ${a.event}`.toLowerCase().includes(query.toLowerCase()),
-                )
-                .map((a, i) => (
-                  <li className="flex flex-wrap items-center gap-3 p-4 text-sm" key={i}>
-                    <span className="rounded-lg bg-sky-50 p-2 text-primary">
-                      <Icon name="history" size={18} />
-                    </span>
-                    <div>
-                      <strong>{a.event}</strong>
-                      <p className="text-xs text-muted">{a.role}</p>
-                    </div>
-                    <span className="ml-auto text-xs text-muted">{a.time}</span>
-                  </li>
-                ))}
-              <li className="hidden p-5 text-sm text-muted only:block">No matching activity.</li>
-            </ol>
-          )}
-          {toast && (
-            <div
-              role="status"
-              className="fixed right-4 bottom-4 z-10 flex w-[min(26rem,calc(100%-2rem))] items-center justify-between gap-2 rounded-xl border border-[#b8ddc7] bg-[#e8f5ed] px-4 py-1 text-sm font-medium text-[#166534] shadow-lg"
-            >
-              <span>{toast}</span>
-              <button
-                type="button"
-                className="grid size-11 shrink-0 place-items-center rounded-lg"
-                aria-label="Dismiss notification"
-                onClick={() => setToast("")}
-              >
-                <Icon name="close" size={17} />
+            <button className="btn mt-4" onClick={() => window.print()}>
+              Print ID card
+            </button>
+          </Dialog>
+        )}
+        {overlay === "profile" && (
+          <Dialog title={person} onClose={() => show(null)}>
+            <p className="text-sm text-muted">
+              {role} · {account}
+            </p>
+            <div className="mt-5 grid gap-3">
+              <button className="btn" onClick={() => go("Settings")}>
+                <Icon name="settings" />
+                Workspace settings
+              </button>
+              <button className="btn action" onClick={onExit}>
+                <Icon name="exit" />
+                Sign out / switch role
               </button>
             </div>
-          )}
-          {page === "Reports" && <Reports db={db} />}
-          {expiryAlerts > 0 && (
-            <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-[#92400e]">
-              <strong>
-                {expiryAlerts} stock {expiryAlerts === 1 ? "batch needs" : "batches need"}{" "}
-                attention.
-              </strong>{" "}
-              Expired batches can’t be dispensed. Filter Inventory by status to review them.
-            </p>
-          )}
-          {area && (
-            <div className={panel}>
-              {kinds && (
-                <div
-                  className="flex flex-wrap gap-1 border-b border-line px-3 py-2"
-                  aria-label="Record view"
-                >
-                  {kinds.map((kind) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      aria-pressed={currentKind === kind}
-                      className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${currentKind === kind ? "bg-[#eaf4fc] text-primary" : "text-muted hover:bg-canvas"}`}
-                      onClick={() => {
-                        setSegment(kind);
-                        setQuery("");
-                        setFilter("");
-                      }}
-                    >
-                      {segmentLabels[kind]}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
-                <div>
-                  <h2 className="font-semibold">
-                    {page === "Overview" && area === "Appointments"
-                      ? "Appointment activity"
-                      : pages[area].noun}
-                  </h2>
-                  <p className="mt-1 text-sm text-muted">
-                    {filtered.length} of {rows.length} records
+          </Dialog>
+        )}
+        {overlay === "alerts" && (
+          <Dialog title="Notifications" onClose={() => show(null)}>
+            <button className="link mb-3" onClick={() => markRead(alerts.map((a) => a.message))}>
+              Mark all as read
+            </button>
+            {alerts.map((a) => (
+              <button className="nav-item w-full" key={a.message} onClick={() => go(a.to)}>
+                <Icon name={pageIcon(a.to)} />
+                {a.message}
+                {!read.includes(a.message) && (
+                  <span className="ml-auto size-2 rounded-full bg-primary" />
+                )}
+              </button>
+            ))}
+            {!alerts.length && "No new alerts."}
+          </Dialog>
+        )}
+        {overlay === "search" && (
+          <Dialog title="Search workspace" onClose={() => show(null)}>
+            <input
+              autoFocus
+              className={`${inputClass} mb-3`}
+              aria-label="Search workspace"
+              placeholder="Enter a name, module or ID"
+              value={term}
+              onChange={(e) => search(e.target.value)}
+            />
+            <div className="max-h-[54vh] overflow-auto">
+              {navigation
+                .filter((item) => matches(label(item)))
+                .map((item) => (
+                  <button className="nav-item w-full" key={item} onClick={() => go(item)}>
+                    <Icon name={pageIcon(item)} />
+                    {label(item)}
+                  </button>
+                ))}
+              {term.trim() &&
+                (Object.keys(db) as Area[]).flatMap((key) =>
+                  visibleRows(db, key, role)
+                    .filter((r) => matches(`${r.name} ${r.id}`))
+                    .slice(0, 6)
+                    .map((r) => (
+                      <button
+                        key={r.id}
+                        className="nav-item w-full"
+                        onClick={() => {
+                          go(key);
+                          setSegment(r.data.kind || "");
+                          setDetail(r.id);
+                        }}
+                      >
+                        <Icon name={pageIcon(key)} />
+                        {r.name} · {r.id}
+                      </button>
+                    )),
+                )}
+              <p className="hidden p-3 text-sm text-muted only:block">No results found.</p>
+            </div>
+          </Dialog>
+        )}
+        <Suspense
+          fallback={
+            <div role="status" className="m-6 h-44 animate-pulse rounded-xl bg-slate-100 p-6">
+              Loading workspace…
+            </div>
+          }
+        >
+          <section className="mx-auto max-w-[1500px] p-4 sm:p-7 xl:px-8">
+            {patient && page === "Overview" && (
+              <button className="link mb-3" onClick={() => show("card")}>
+                <Icon name="people" size={17} />
+                My patient ID
+              </button>
+            )}
+            {page !== "Overview" && (
+              <div className="mb-4 flex items-center gap-2 text-xs text-muted">
+                <button onClick={() => select("Overview")}>Dashboard</button>
+                <Icon name="chevron" size={13} />
+                {label(page)}
+              </div>
+            )}
+            {isDesk(page) ? (
+              <>
+                <input
+                  className={`${inputClass} mb-4 max-w-xs`}
+                  type="search"
+                  placeholder={`Search ${page.toLowerCase()}…`}
+                  aria-label="Search records"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <Desk
+                  key={page}
+                  query={query}
+                  exportRows={download}
+                  role={role}
+                  name={page}
+                  db={db}
+                  ops={ops}
+                  onSave={(next, records, event) => {
+                    setOps(records);
+                    onChange(next, event);
+                    setToast(event + " · Saved");
+                    setQuery("");
+                  }}
+                />
+              </>
+            ) : page === "Overview" ? (
+              <Dashboard
+                db={db}
+                role={role}
+                select={select}
+                start={(action) => setForm({ action })}
+              />
+            ) : (
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                <div className="max-w-xl">
+                  <h1 className="text-3xl font-bold tracking-tight">
+                    {page === "Activity" ? "Activity log" : label(page)}
+                  </h1>
+                  <p className="mt-2 text-sm text-muted">
+                    {patient && page !== "Settings"
+                      ? page === "Lab"
+                        ? "Open a published result to download your report."
+                        : page === "Billing"
+                          ? "View your charges and download payment receipts."
+                          : "Manage upcoming visits and review your appointment history."
+                      : pages[page].description}
                   </p>
                 </div>
-                <select
-                  aria-label="Filter by status"
-                  value={filter}
-                  onChange={(event) => setFilter(event.target.value)}
-                  className={`${inputClass} !w-auto`}
-                >
-                  <option value="">All statuses</option>
-                  {statuses.map((status) => (
-                    <option key={status}>{status}</option>
-                  ))}
-                </select>
+                {action && canAct(role, action) && (
+                  <button
+                    type="button"
+                    className={`${primary} !w-auto`}
+                    onClick={() => setForm({ action })}
+                  >
+                    <Icon name="plus" size={17} />
+                    {actions[action]}
+                  </button>
+                )}
+                {page === "Reports" && (
+                  <button type="button" className={`${primary} !w-auto`} onClick={exportReports}>
+                    Export CSV
+                  </button>
+                )}
               </div>
-              <RecordTable db={db} area={area} rows={filtered} onOpen={setDetail} />
-            </div>
-          )}
-          <p className="mt-5 text-sm text-muted">
-            Demo workspace · Fictional data only. Changes reset when you reload.
-          </p>
-        </section>
+            )}
+            {page === "Settings" && (
+              <div className="grid gap-5">
+                <section className="surface grid gap-4 p-5">
+                  <h2>Workspace preferences</h2>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={compact}
+                      onChange={(e) => setCompact(e.target.checked)}
+                    />
+                    Show 20 records per page instead of 10
+                  </label>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={collapsed}
+                      onChange={(e) => collapse(e.target.checked)}
+                    />
+                    Use compact desktop sidebar
+                  </label>
+                </section>
+                {role !== "Patient" && (
+                  <section className="surface p-5">
+                    <h2>Department shortcuts</h2>
+                    <p className="mb-4 mt-1 text-sm text-muted">
+                      Choose which departments appear in your navigation.
+                    </p>
+                    <div className="grid gap-3 text-sm sm:grid-cols-3">
+                      {deskNames
+                        .filter((n) => canOpen(role, n) && !denied[role]?.includes(n))
+                        .map((n) => (
+                          <label key={n}>
+                            <input
+                              type="checkbox"
+                              checked={!hidden.includes(n)}
+                              onChange={(e) =>
+                                setHidden(
+                                  e.target.checked ? hidden.filter((h) => h !== n) : [...hidden, n],
+                                )
+                              }
+                            />{" "}
+                            {n}
+                          </label>
+                        ))}
+                    </div>
+                  </section>
+                )}
+                {role === "Admin" && (
+                  <section className="surface p-5">
+                    <h2>Role access</h2>
+                    <p className="mt-2 text-sm text-muted">
+                      Core pages are fixed by role. Turn additional department access on or off for
+                      this session.
+                    </p>
+                    {demoRoles.map((r) => (
+                      <details key={r} className="border-b border-line py-3 text-sm">
+                        <summary className="cursor-pointer font-semibold">{r}</summary>
+                        <p className="mt-2 text-muted">
+                          {navGroups
+                            .flatMap((g) => g.items)
+                            .filter(
+                              (p) =>
+                                !isDesk(p) &&
+                                (r === "Admin" ||
+                                  p === "Overview" ||
+                                  (p !== "Activity" && p !== "Settings" && roles[p].includes(r))),
+                            )
+                            .join(" · ")}
+                        </p>
+                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                          {deskNames
+                            .filter((n) => canOpen(r, n))
+                            .map((n) => (
+                              <label key={n}>
+                                <input
+                                  type="checkbox"
+                                  disabled={r === "Admin"}
+                                  checked={!denied[r]?.includes(n)}
+                                  onChange={(e) => {
+                                    const allowed = e.target.checked;
+                                    const list = denied[r] ?? [];
+                                    setDenied({
+                                      ...denied,
+                                      [r]: allowed ? list.filter((i) => i !== n) : [...list, n],
+                                    });
+                                    onChange(
+                                      db,
+                                      `${r} · ${n} access ${allowed ? "enabled" : "disabled"}`,
+                                    );
+                                  }}
+                                />{" "}
+                                {n}
+                              </label>
+                            ))}
+                        </div>
+                      </details>
+                    ))}
+                  </section>
+                )}
+              </div>
+            )}
+            {page === "Activity" && (
+              <input
+                className={`${inputClass} mb-4 max-w-xs`}
+                type="search"
+                aria-label="Filter log"
+                placeholder="Filter activity…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            )}
+            {page === "Activity" && (
+              <ol className={`${panel} divide-y divide-line`}>
+                {activity
+                  .filter((a) =>
+                    `${a.role} ${a.time} ${a.event}`.toLowerCase().includes(query.toLowerCase()),
+                  )
+                  .map((a, i) => (
+                    <li className="flex flex-wrap items-center gap-3 p-4 text-sm" key={i}>
+                      <span className="rounded-lg bg-sky-50 p-2 text-primary">
+                        <Icon name="history" size={18} />
+                      </span>
+                      <div>
+                        <strong>{a.event}</strong>
+                        <p className="text-xs text-muted">{a.role}</p>
+                      </div>
+                      <span className="ml-auto text-xs text-muted">{a.time}</span>
+                    </li>
+                  ))}
+                <li className="hidden p-5 text-sm text-muted only:block">No matching activity.</li>
+              </ol>
+            )}
+            {toast && (
+              <div
+                role="status"
+                className="fixed right-4 bottom-4 z-10 flex w-[min(26rem,calc(100%-2rem))] items-center justify-between gap-2 rounded-xl border border-[#b8ddc7] bg-[#e8f5ed] px-4 py-1 text-sm font-medium text-[#166534] shadow-lg"
+              >
+                <span>{toast}</span>
+                <button
+                  type="button"
+                  className="grid size-11 shrink-0 place-items-center rounded-lg"
+                  aria-label="Dismiss notification"
+                  onClick={() => setToast("")}
+                >
+                  <Icon name="close" size={17} />
+                </button>
+              </div>
+            )}
+            {page === "Reports" && (
+              <>
+                {role === "Admin" && <Analytics report db={db} select={select} />}
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h2>Financial summary</h2>
+                  <select
+                    className="mini"
+                    aria-label="Financial period"
+                    value={days}
+                    onChange={(e) => period(+e.target.value)}
+                  >
+                    <option value="1">Today</option>
+                    <option value="7">Last 7 days</option>
+                    <option value="30">Last 30 days</option>
+                  </select>
+                </div>
+                <Reports db={db} stats={stats} />
+              </>
+            )}
+            {expiryAlerts > 0 && (
+              <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-[#92400e]">
+                <strong>
+                  {expiryAlerts} stock {expiryAlerts === 1 ? "batch needs" : "batches need"}{" "}
+                  attention.
+                </strong>{" "}
+                Expired batches can’t be dispensed. Filter Inventory by status to review them.
+              </p>
+            )}
+            {area && (
+              <div className={panel}>
+                {kinds && (
+                  <div
+                    className="flex flex-wrap gap-1 border-b border-line px-3 py-2"
+                    aria-label="Record view"
+                  >
+                    {kinds.map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        aria-pressed={currentKind === kind}
+                        className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${currentKind === kind ? "bg-[#eaf4fc] text-primary" : "text-muted hover:bg-canvas"}`}
+                        onClick={() => {
+                          setIndex(0);
+                          setView(kind === "Bed" ? "Board" : "List");
+                          setSegment(kind);
+                          setQuery("");
+                          setFilter("");
+                        }}
+                      >
+                        {segmentLabels[kind]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
+                  <div>
+                    <h2 className="font-semibold">
+                      {page === "Overview" && area === "Appointments"
+                        ? "Upcoming appointments"
+                        : pages[area].noun}
+                    </h2>
+                    <p className="mt-1 text-sm text-muted">
+                      {filtered.length} of {rows.length} records
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {page === "Overview" ? (
+                      <button className="link" onClick={() => select(area)}>
+                        View all <Icon name="arrow" size={16} />
+                      </button>
+                    ) : (
+                      <>
+                        <input
+                          className="mini max-w-44"
+                          type="search"
+                          aria-label="Filter records"
+                          placeholder="Filter records…"
+                          value={query}
+                          onChange={(e) => {
+                            setQuery(e.target.value);
+                            setIndex(0);
+                          }}
+                        />
+                        <select
+                          className="mini"
+                          aria-label="Filter by status"
+                          value={filter}
+                          onChange={(e) => {
+                            setFilter(e.target.value);
+                            setIndex(0);
+                          }}
+                        >
+                          <option value="">All statuses</option>
+                          {statuses.map((status) => (
+                            <option key={status}>{status}</option>
+                          ))}
+                        </select>
+                        {view === "List" && (
+                          <select
+                            className="mini"
+                            value={sort}
+                            aria-label="Sort records"
+                            onChange={(e) => {
+                              setSort(e.target.value);
+                              setIndex(0);
+                            }}
+                          >
+                            {["Default", "Name", "Status", "Newest"].map((s) => (
+                              <option key={s} value={s}>
+                                {s === "Default" ? "Sort by" : s}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {(area === "Appointments" || currentKind === "Bed") && (
+                          <button
+                            className="mini"
+                            onClick={() =>
+                              setView(
+                                view === "List"
+                                  ? area === "Appointments"
+                                    ? "Calendar"
+                                    : "Board"
+                                  : "List",
+                              )
+                            }
+                          >
+                            {view === "List"
+                              ? area === "Appointments"
+                                ? "Calendar"
+                                : "Bed board"
+                              : "List view"}
+                          </button>
+                        )}
+                        <button
+                          className="mini"
+                          onClick={() =>
+                            download(`${area}.csv`, [
+                              [
+                                "ID",
+                                "Name",
+                                ...(rows.length ? describe(db, area, rows[0]).map(([k]) => k) : []),
+                                "Status",
+                              ],
+                              ...filtered.map((row) => [
+                                row.id,
+                                row.name,
+                                ...describe(db, area, row).map(([, v]) => v || ""),
+                                statusFor(row),
+                              ]),
+                            ])
+                          }
+                        >
+                          CSV
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {view === "Calendar" ? (
+                  <Calendar db={db} rows={filtered} open={setDetail} />
+                ) : view === "Board" && currentKind === "Bed" ? (
+                  <WardBoard rows={filtered} db={db} open={setDetail} />
+                ) : (
+                  <>
+                    <RecordTable
+                      db={db}
+                      area={area}
+                      rows={filtered.slice(offset, offset + (page === "Overview" ? 5 : pageSize))}
+                      onOpen={setDetail}
+                    />
+                    {lastPage > 0 && page !== "Overview" && (
+                      <div className="flex items-center justify-end gap-3 border-t border-line p-4 text-sm">
+                        <button
+                          className="mini"
+                          disabled={!offset}
+                          onClick={() => setIndex(offset / pageSize - 1)}
+                        >
+                          Previous
+                        </button>
+                        {offset / pageSize + 1} of {lastPage + 1}
+                        <button
+                          className="mini"
+                          disabled={index >= lastPage}
+                          onClick={() => setIndex(index + 1)}
+                        >
+                          Next
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            <p className="mt-5 text-sm text-muted">
+              Demo workspace · Fictional data only. Changes reset when you reload.
+            </p>
+          </section>
+        </Suspense>
       </div>
       {!form && area && detailRow && (
         <RecordDetails
@@ -1594,40 +1800,77 @@ function Workspace({
           db={db}
           onClose={() => setDetail(null)}
           onAction={(next) => setForm({ action: next, row: detailRow })}
+          checkIn={
+            area === "Appointments" &&
+            detailRow.data.status === "Confirmed" &&
+            permitted("Visit queue") &&
+            detailRow.data.date === dateAt()
+              ? () => {
+                  const result = updateDesk("Visit queue", role, db, ops, {
+                    Patient: detailRow.data.patient,
+                    Doctor: detailRow.data.doctor,
+                    "Visit reason": detailRow.name,
+                    visit: detailRow.id,
+                  });
+                  setDetail(null);
+                  if (!result.ok) {
+                    setToast(result.error);
+                    return;
+                  }
+                  setOps(result.ops);
+                  onChange(db, `Checked in · ${detailRow.id}`);
+                  select("Visit queue");
+                  setToast("Visit added to the queue.");
+                }
+              : undefined
+          }
           onDownload={download}
         />
       )}
       {form && (
-        <WorkflowForm
-          action={form.action}
-          row={form.row}
-          db={db}
-          role={role}
-          onClose={() => setForm(null)}
-          onSave={(next) => {
-            onChange(next, actions[form.action] + (form.row ? ` · ${form.row.id}` : ""));
-            setToast(success[form.action]);
-            if (!form.row) {
-              const destination = (Object.keys(mainAction) as Area[]).find(
-                (key) => mainAction[key] === form.action,
-              );
-              if (destination) select(destination);
-            } else setDetail(null);
-            setFilter("");
-            setQuery("");
-            setForm(null);
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-20 grid place-items-center bg-white/70" role="status">
+              Opening form…
+            </div>
+          }
+        >
+          <WorkflowForm
+            action={form.action}
+            row={form.row}
+            db={db}
+            role={role}
+            onClose={() => setForm(null)}
+            onSave={(next) => {
+              onChange(next, actions[form.action] + (form.row ? ` · ${form.row.id}` : ""));
+              setToast(success[form.action]);
+              if (!form.row) {
+                const destination = (Object.keys(mainAction) as Area[]).find(
+                  (key) => mainAction[key] === form.action,
+                );
+                if (destination) select(destination);
+              } else setDetail(null);
+              setFilter("");
+              setQuery("");
+              setForm(null);
+            }}
+          />
+        </Suspense>
       )}
     </main>
   );
 }
 
 export default function App() {
-  const [activeRole, setActiveRole] = useState<Role | null>(null);
-  const [db, setDb] = useState(seedDemo);
+  const [activeRole, setActiveRole] = useState<Role | null>("Admin");
+  const [account, setAccount] = useState(demoEmail("Admin"));
+  const [ops, setOps] = useState(seedOperations);
+  const [denied, setDenied] = useState<Restrictions>({});
+  const [db, setDb] = useState(seedWorkspace);
   const [attempts, setAttempts] = useState<Record<string, number>>({});
-  const [activity, setActivity] = useState<Activity[]>([]);
+  const [activity, setActivity] = useState<Activity[]>(() => [
+    { role: "Admin", event: "Opened admin demo", time: new Date().toLocaleString() },
+  ]);
   function log(role: Role, event: string) {
     setActivity((items) => [{ role, event, time: new Date().toLocaleString() }, ...items]);
   }
@@ -1658,6 +1901,11 @@ export default function App() {
   return activeRole ? (
     <Workspace
       role={activeRole}
+      account={account}
+      ops={ops}
+      setOps={setOps}
+      denied={denied}
+      setDenied={setDenied}
       db={db}
       activity={activity}
       onChange={(next, event) => {
@@ -1673,6 +1921,16 @@ export default function App() {
       onExit={() => changeRole(null)}
     />
   ) : (
-    <Login users={db.Users} onEnter={changeRole} attempts={attempts} setAttempts={recordAttempts} />
+    <Suspense fallback={<p role="status">Opening sign-in…</p>}>
+      <Login
+        users={db.Users}
+        onEnter={(role, email) => {
+          setAccount(email);
+          changeRole(role);
+        }}
+        attempts={attempts}
+        setAttempts={recordAttempts}
+      />
+    </Suspense>
   );
 }

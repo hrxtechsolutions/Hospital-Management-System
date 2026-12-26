@@ -17,6 +17,9 @@ export type Area =
   | "Billing";
 export type Store = Record<Area, Entry[]>;
 export type Action =
+  | "refund"
+  | "noShow"
+  | "reviewLab"
   | "editPatient"
   | "editUser"
   | "editDoctor"
@@ -56,6 +59,9 @@ export const roles: Record<Area | "Reports", Role[]> = {
   Reports: ["Cashier"],
 };
 export const actionRoles: Record<Action, Role[]> = {
+  refund: ["Cashier"],
+  noShow: ["Reception"],
+  reviewLab: ["Lab"],
   editPatient: ["Reception"],
   editUser: [],
   editDoctor: [],
@@ -85,10 +91,8 @@ export const canAct = (role: Role, action: Action) =>
   role === "Admin" || actionRoles[action].includes(role);
 
 export { dateAt };
-export const dateLabel = (value: string) =>
-  new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" }).format(
-    new Date(`${value}T12:00:00`),
-  );
+const dates = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" });
+export const dateLabel = (value: string) => dates.format(new Date(`${value}T12:00:00`));
 export const money = (cents: number) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -369,6 +373,17 @@ export function applyAction(
       row.id === id ? { ...row, data: { ...row.data, ...data } } : row,
     );
   };
+  const profile = {
+    email: value.email,
+    phone: value.phone,
+    dob: value.dob,
+    blood: value.blood || "",
+    allergies: value.allergies || "",
+    emergency: value.emergency || "",
+    insurance: value.insurance || "",
+    conditions: value.conditions || "",
+    address: value.address || "",
+  };
   const patient = role === "Patient" ? patientId : value.patient;
   if (
     ["appointment", "consultation", "vitals", "labOrder", "admit", "bill"].includes(action) &&
@@ -429,7 +444,7 @@ export function applyAction(
       if (area === "Doctors" && !value.specialty) return fail("Enter a specialty.");
       const data =
         area === "Patients"
-          ? { ...current.data, phone: value.phone, email: value.email, dob: value.dob }
+          ? { ...current.data, ...profile }
           : { ...current.data, specialty: value.specialty };
       store[area] = store[area].map((item) =>
         item === current ? entry(item.id, value.name, data) : item,
@@ -446,9 +461,7 @@ export function applyAction(
     case "patient":
       if (value.dob > dateAt()) return fail("Date of birth cannot be in the future.");
       add("Patients", "PT", value.name, {
-        email: value.email,
-        phone: value.phone,
-        dob: value.dob,
+        ...profile,
         status: "Registered",
       });
       break;
@@ -513,6 +526,7 @@ export function applyAction(
       else add("Appointments", "AP", value.reason || "Clinic visit", visit);
       break;
     }
+    case "noShow":
     case "complete":
     case "cancel": {
       const row = find("Appointments", targetId);
@@ -522,7 +536,9 @@ export function applyAction(
         (role === "Patient" && row.data.patient !== patientId)
       )
         return fail("This appointment can’t be changed.");
-      patch("Appointments", row.id, { status: action === "complete" ? "Completed" : "Cancelled" });
+      patch("Appointments", row.id, {
+        status: action === "noShow" ? "No-show" : action === "complete" ? "Completed" : "Cancelled",
+      });
       break;
     }
     case "consultation": {
@@ -540,6 +556,10 @@ export function applyAction(
       add("Consultations", "CS", "Consultation", {
         patient,
         diagnosis: value.diagnosis,
+        subjective: value.subjective,
+        objective: value.objective,
+        plan: value.plan,
+        followup: value.followup,
         notes: value.notes,
         date: dateAt(),
         status: "Complete",
@@ -579,11 +599,23 @@ export function applyAction(
     case "labOrder":
       add("Lab", "LAB", value.name, { patient, date: dateAt(), status: "Pending" });
       break;
+    case "reviewLab": {
+      const lab = find("Lab", targetId);
+      if (lab?.data.status !== "Pending" || !value.result)
+        return fail("Enter a result for this pending order.");
+      patch("Lab", lab.id, {
+        result: value.result,
+        reference: value.reference,
+        flag: value.flag,
+        status: "In review",
+      });
+      break;
+    }
     case "result": {
-      const row = find("Lab", targetId);
-      if (!row || row.data.status !== "Pending" || !value.result)
-        return fail("Enter result notes before publishing.");
-      patch("Lab", row.id, { result: value.result, status: "Published" });
+      const lab = find("Lab", targetId);
+      if (!lab || !["Pending", "In review"].includes(lab.data.status) || !value.result)
+        return fail("Enter a result before publishing.");
+      patch("Lab", lab.id, { status: "Published", result: value.result });
       break;
     }
     case "stock":
@@ -669,6 +701,7 @@ export function applyAction(
           patient: occupant,
           date: dateAt(),
           from: source?.name ?? "",
+          summary: value.summary,
           to: bed?.name ?? "",
           status: "Complete",
         },
@@ -685,8 +718,42 @@ export function applyAction(
         patient,
         date: dateAt(),
         total: String(cents),
+        items: value.items,
         paid: "0",
         status: "Pending",
+      });
+      break;
+    }
+    case "refund": {
+      const row = find("Billing", targetId);
+      const bill = find("Billing", row?.data.bill);
+      const amount = Math.round(Number(value.amount) * 100);
+      if (
+        !bill ||
+        !row ||
+        row.data.kind !== "Receipt" ||
+        !value.reason ||
+        !Number.isSafeInteger(amount) ||
+        amount <= 0 ||
+        amount > +row.data.amount - Number(row.data.refunded || 0)
+      )
+        return fail("Enter a reason and an amount within the refundable balance.");
+      const paid = +bill.data.paid - amount;
+      patch("Billing", bill.id, { paid: String(paid), status: paid ? "Part paid" : "Pending" });
+      patch("Billing", row.id, {
+        refunded: String(Number(row.data.refunded || 0) + amount),
+        status: "Refund issued",
+      });
+      add("Billing", "RF", "Refund", {
+        kind: "Receipt",
+        bill: bill.id,
+        receipt: row.id,
+        reason: value.reason,
+        patient: bill.data.patient,
+        date: dateAt(),
+        amount: String(-amount),
+        method: row.data.method,
+        status: "Refunded",
       });
       break;
     }
