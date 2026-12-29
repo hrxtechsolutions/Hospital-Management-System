@@ -65,18 +65,14 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   );
 }
 
-export function Brand() {
+export function Brand({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="flex items-center gap-3">
-      <span className="grid size-11 place-items-center rounded-[13px] bg-primary text-white shadow-sm">
-        <Icon name="pulse" size={27} />
-      </span>
-      <div>
-        <div className="text-[21px] leading-6 font-bold tracking-[-.045em] text-ink">
-          CarePoint<span className="text-primary">.</span>
-        </div>
-        <div className="mt-0.5 text-sm leading-4 text-muted">Hospital Management</div>
-      </div>
+    <div className="flex items-center">
+      <img
+        src={`${import.meta.env.BASE_URL}niramio-logo.png`}
+        alt="niramio — Towards a healthier you"
+        className={`${compact ? "h-8" : "h-10 sm:h-11"} w-auto object-contain`}
+      />
     </div>
   );
 }

@@ -156,7 +156,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
       {/* Header */}
       <header className="sticky top-0 z-20 border-b border-line/80 bg-canvas/90 backdrop-blur-md">
         <div className="mx-auto flex h-18 max-w-[1160px] items-center justify-between gap-4 px-5 sm:px-6">
-          <a href="#top" aria-label="CarePoint home">
+          <a href="#top" aria-label="niramio home">
             <Brand />
           </a>
 

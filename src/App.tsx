@@ -1237,10 +1237,13 @@ function Workspace({
             type="button"
             onClick={() => selectSection(null)}
             className="flex items-center gap-2 rounded px-2 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-white/10"
-            aria-label="CarePoint home"
+            aria-label="niramio home"
           >
-            <Icon name="pulse" size={18} />
-            <span className="hidden sm:inline">CarePoint</span>
+            <img
+              src={`${import.meta.env.BASE_URL}niramio-logo.png`}
+              alt="niramio"
+              className="h-7 w-auto rounded bg-white px-1.5 py-0.5 object-contain"
+            />
           </button>
           {section && (
             <button

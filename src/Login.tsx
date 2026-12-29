@@ -98,7 +98,7 @@ export default function Login({
             {!verified ? (
               <>
                 <div className="flex items-center justify-between bg-forest-deep px-5 py-3.5 text-white">
-                  <h1 className="text-base font-semibold tracking-tight">CarePoint Login</h1>
+                  <h1 className="text-base font-semibold tracking-tight">niramio Login</h1>
                   <span className="text-xs text-[#e5efe8]">Step 1 of 2</span>
                 </div>
 
