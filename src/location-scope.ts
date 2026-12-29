@@ -1,6 +1,7 @@
 import type { Area, Entry } from "./hospital-demo";
 import type { ApprovalItem } from "./approvals";
 import type { StoredFile } from "./retention";
+import type { Department } from "./departments";
 
 const descriptions: Record<string, string> = {
   "OPD-1": "Outpatient clinic · Ground floor",
@@ -127,4 +128,72 @@ export function scopeFilesByLocation(files: StoredFile[], location: string): Sto
     return inv.length > 0 ? inv : files;
   }
   return files;
+}
+
+export function scopeDepartmentsByLocation(
+  departments: Department[],
+  location: string,
+): Department[] {
+  if (location === "Emergency") {
+    return departments.filter(
+      (d) =>
+        /emergency|critical|ambulance|blood bank|anesthes|trauma|icu|radiology|x-ray|ct scan|surgical|surgery/i.test(
+          d.name,
+        ),
+    );
+  }
+  if (location === "Pediatric Ward") {
+    return departments.filter(
+      (d) =>
+        /pediatric|neonat|nicu|maternit|obstetric|gynecol|child|home healthcare|dietary|nutrition/i.test(
+          d.name,
+        ),
+    );
+  }
+  if (location === "General Ward") {
+    return departments.filter(
+      (d) =>
+        d.categoryId === 2 ||
+        d.categoryId === 9 ||
+        d.categoryId === 8 ||
+        /general medicine|general surgery|physiotherapy|pharmacy|bed management|admission/i.test(
+          d.name,
+        ),
+    );
+  }
+  if (location === "Registration Desk") {
+    return departments.filter(
+      (d) =>
+        d.categoryId === 6 ||
+        d.categoryId === 7 ||
+        /feedback|international|visitor|help desk|telemedicine|counseling/i.test(d.name),
+    );
+  }
+  if (location === "OPD-1") {
+    return departments.filter(
+      (d) =>
+        (d.categoryId === 1 && d.id <= 15) ||
+        /opd pharmacy|reception|patient registration|appointment|sample collection|central laboratory/i.test(
+          d.name,
+        ),
+    );
+  }
+  if (location === "OPD-2") {
+    return departments.filter(
+      (d) =>
+        (d.categoryId === 1 && d.id > 15) ||
+        d.categoryId === 3 ||
+        d.categoryId === 4,
+    );
+  }
+  if (location === "Central Laboratory" || location === "Diagnostic Sample Desk") {
+    return departments.filter((d) => d.categoryId === 3);
+  }
+  if (location.includes("Pharmacy")) {
+    return departments.filter((d) => d.categoryId === 4);
+  }
+  if (location === "Billing Desk") {
+    return departments.filter((d) => d.categoryId === 7);
+  }
+  return departments;
 }

@@ -1654,6 +1654,7 @@ function Workspace({
             ) : section === "Departments" ? (
               <DepartmentsPanel
                 role={role}
+                location={location}
                 onOpenModule={(mod, deptName) => {
                   const matched = deptName
                     ? specialties.find((s) =>

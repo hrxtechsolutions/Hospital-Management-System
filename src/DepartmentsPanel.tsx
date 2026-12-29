@@ -1,23 +1,31 @@
 import { useState } from "react";
 import { allDepartments, departmentCategories, type Department } from "./departments";
+import { scopeDepartmentsByLocation } from "./location-scope";
 import type { Area } from "./hospital-demo";
 import type { Role } from "./demo-auth";
 import { Dialog, Icon } from "./ui";
 
 export default function DepartmentsPanel({
   role,
+  location,
   onOpenModule,
   onRequestApproval,
 }: {
   role: Role;
+  location: string;
   onOpenModule: (module: Area | "Approvals" | "Files" | "Reports", departmentName?: string) => void;
   onRequestApproval: (dept: Department) => void;
 }) {
   const [selectedCategory, setSelectedCategory] = useState<number>(0);
+  const [showAllLocations, setShowAllLocations] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState<Department | null>(null);
 
-  const visible = allDepartments.filter((dept) => {
+  const locationPool = showAllLocations
+    ? allDepartments
+    : scopeDepartmentsByLocation(allDepartments, location);
+
+  const visible = locationPool.filter((dept) => {
     const matchCat = selectedCategory === 0 || dept.categoryId === selectedCategory;
     const matchQuery =
       !query.trim() ||
@@ -27,28 +35,47 @@ export default function DepartmentsPanel({
     return matchCat && matchQuery;
   });
 
+  const visibleCategories = departmentCategories.filter((cat) =>
+    locationPool.some((d) => d.categoryId === cat.id),
+  );
+
   return (
     <div className="grid gap-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#c9d8c8] bg-primary-soft p-4">
         <div className="grid gap-0.5">
           <p className="text-sm font-semibold text-primary">
-            Complete hospital directory · {allDepartments.length} departments &amp; units
+            {showAllLocations
+              ? `All hospital departments · ${allDepartments.length} units`
+              : `${location} departments · ${locationPool.length} units`}
           </p>
           <p className="text-xs text-muted">
-            Across {departmentCategories.length} categories · Tap any department to view its
-            workflow and linked module.
+            {showAllLocations
+              ? `Showing all ${departmentCategories.length} categories.`
+              : `Filtered to ${location}. Switch location in the top bar or view all ${allDepartments.length}.`}
           </p>
         </div>
-        <div className="flex h-11 w-full items-center gap-2 rounded-lg border border-line bg-white px-3 sm:w-64">
-          <Icon name="search" size={16} />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search 195 departments…"
-            aria-label="Search departments"
-            className="h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none! placeholder:text-muted"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowAllLocations((prev) => !prev);
+              setSelectedCategory(0);
+            }}
+            className="btn !min-h-11 !text-xs"
+          >
+            {showAllLocations ? `Filter to ${location}` : `Show all ${allDepartments.length}`}
+          </button>
+          <div className="flex h-11 w-full items-center gap-2 rounded-lg border border-line bg-white px-3 sm:w-60">
+            <Icon name="search" size={16} />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search departments…"
+              aria-label="Search departments"
+              className="h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none! placeholder:text-muted"
+            />
+          </div>
         </div>
       </div>
 
@@ -62,22 +89,25 @@ export default function DepartmentsPanel({
               : "border border-line bg-white text-muted hover:bg-primary-soft hover:text-primary"
           }`}
         >
-          All ({allDepartments.length})
+          All ({locationPool.length})
         </button>
-        {departmentCategories.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            onClick={() => setSelectedCategory(cat.id)}
-            className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              selectedCategory === cat.id
-                ? "bg-primary text-white"
-                : "border border-line bg-white text-muted hover:bg-primary-soft hover:text-primary"
-            }`}
-          >
-            {cat.id}. {cat.name.split(" ")[0]} ({cat.items.length})
-          </button>
-        ))}
+        {visibleCategories.map((cat) => {
+          const count = locationPool.filter((d) => d.categoryId === cat.id).length;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setSelectedCategory(cat.id)}
+              className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                selectedCategory === cat.id
+                  ? "bg-primary text-white"
+                  : "border border-line bg-white text-muted hover:bg-primary-soft hover:text-primary"
+              }`}
+            >
+              {cat.id}. {cat.name.split(" ")[0]} ({count})
+            </button>
+          );
+        })}
       </div>
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
