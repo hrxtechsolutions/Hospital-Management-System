@@ -145,7 +145,6 @@ const specialists = [
 ];
 
 export default function Landing({ onSignIn }: { onSignIn: () => void }) {
-  const [imageFailed, setImageFailed] = useState(false);
   const [activeService, setActiveService] = useState(services[0].id);
   const [activeDoctor, setActiveDoctor] = useState(1);
   const [openFaq, setOpenFaq] = useState(0);
@@ -221,16 +220,36 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
               </a>
             </div>
 
-            <div className="mt-12 w-full max-w-[860px] overflow-hidden rounded-[26px] border border-white/80 bg-white p-2.5 shadow-[0_24px_60px_rgba(31,83,58,0.14)] sm:p-3.5">
-              <div className="overflow-hidden rounded-[18px] bg-forest-deep aspect-[16/9]">
-                {!imageFailed && (
-                  <img
-                    src={`${import.meta.env.BASE_URL}carepoint-corridor.png`}
-                    alt="Clean modern sunlit hospital corridor"
-                    onError={() => setImageFailed(true)}
-                    className="size-full object-cover object-center"
-                  />
-                )}
+            <div className="mt-12 w-full max-w-[860px] overflow-hidden rounded-[26px] border border-line bg-white p-4 shadow-[0_24px_60px_rgba(31,83,58,0.12)] sm:p-6">
+              <div className="flex items-center justify-between rounded-2xl bg-forest-deep px-5 py-3.5 text-white">
+                <span className="flex items-center gap-2 text-sm font-semibold">
+                  <Icon name="pulse" size={18} />
+                  CarePoint Workspace
+                </span>
+                <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-[#e8f0e7]">
+                  OPD-1 · Ground floor
+                </span>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+                {[
+                  { label: "QR Booking", icon: "calendar" as IconName, tint: "bg-[#f7ece7] text-[#a65536]" },
+                  { label: "Approvals", icon: "shield" as IconName, tint: "bg-[#f5ebd9] text-[#8c5a18]" },
+                  { label: "Departments", icon: "building" as IconName, tint: "bg-primary-soft text-primary" },
+                  { label: "Consultations", icon: "pulse" as IconName, tint: "bg-primary-soft text-primary" },
+                  { label: "Laboratory", icon: "flask" as IconName, tint: "bg-primary-soft text-primary" },
+                  { label: "Files", icon: "file" as IconName, tint: "bg-[#f5ebd9] text-[#8c5a18]" },
+                ].map((tile) => (
+                  <div
+                    key={tile.label}
+                    className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-line bg-canvas/55 px-4 py-6 text-center"
+                  >
+                    <span className={`grid size-12 place-items-center rounded-2xl ${tile.tint}`}>
+                      <Icon name={tile.icon} size={22} />
+                    </span>
+                    <span className="text-sm font-semibold text-ink">{tile.label}</span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
