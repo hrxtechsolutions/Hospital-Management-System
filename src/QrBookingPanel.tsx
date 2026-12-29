@@ -181,14 +181,18 @@ export default function QrBookingPanel({
   doctors,
   location,
   defaultPatientName,
+  approvals,
+  onRequestConsultation,
   onConfirmed,
 }: {
   doctors: Entry[];
   location: string;
   defaultPatientName?: string;
+  approvals: { id: string; status: string }[];
+  onRequestConsultation: (booking: Omit<QrBookingConfirmation, "method" | "paymentStatus">) => string;
   onConfirmed: (booking: QrBookingConfirmation) => void;
 }) {
-  const [step, setStep] = useState<"scan" | "questions" | "pay" | "done">("scan");
+  const [step, setStep] = useState<"scan" | "questions" | "approval" | "pay" | "done">("scan");
   const [doctorId, setDoctorId] = useState<string>(doctors[0]?.id ?? "");
   const [patientName, setPatientName] = useState(defaultPatientName ?? "");
   const [phone, setPhone] = useState("");
@@ -197,26 +201,29 @@ export default function QrBookingPanel({
   const [time, setTime] = useState(timeSlots[0]);
   const [notes, setNotes] = useState("");
   const [method, setMethod] = useState<"UPI" | "Card" | "Pay at desk">("UPI");
+  const [approvalId, setApprovalId] = useState<string | null>(null);
+  const [pendingBooking, setPendingBooking] = useState<Omit<
+    QrBookingConfirmation,
+    "method" | "paymentStatus"
+  > | null>(null);
   const [confirmation, setConfirmation] = useState<QrBookingConfirmation | null>(null);
 
   const selectedDoctor = doctors.find((d) => d.id === doctorId) ?? doctors[0];
   const fee = 500;
+  const linkedApproval = approvalId ? approvals.find((a) => a.id === approvalId) : null;
+  const approvalStatus = linkedApproval?.status ?? "Waiting";
 
   function submitQuestions(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setStep("pay");
-  }
-
-  function confirmPayment() {
     const cleanName = patientName.trim() || "Guest Patient";
-    const slug = cleanName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, ".")
-      .replace(/^\.+|\.+$/g, "")
-      .slice(0, 20) || "patient";
+    const slug =
+      cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ".")
+        .replace(/^\.+|\.+$/g, "")
+        .slice(0, 20) || "patient";
     const num = Math.floor(1000 + Math.random() * 9000);
-    const loginEmail = `${slug}.${num}@carepoint.example`;
-    const booking: QrBookingConfirmation = {
+    const pending: Omit<QrBookingConfirmation, "method" | "paymentStatus"> = {
       bookingId: `APT-${num}`,
       token: `T-${String(Math.floor(10 + Math.random() * 89))}`,
       doctorId: selectedDoctor.id,
@@ -230,10 +237,21 @@ export default function QrBookingPanel({
       time,
       notes: notes.trim(),
       fee,
+      loginEmail: `${slug}.${num}@carepoint.example`,
+      loginPassword: "CarePointDemo!",
+    };
+    const newApprovalId = onRequestConsultation(pending);
+    setPendingBooking(pending);
+    setApprovalId(newApprovalId);
+    setStep("approval");
+  }
+
+  function confirmPayment() {
+    if (!pendingBooking) return;
+    const booking: QrBookingConfirmation = {
+      ...pendingBooking,
       method,
       paymentStatus: method === "Pay at desk" ? "Due at desk" : "Paid",
-      loginEmail,
-      loginPassword: "CarePointDemo!",
     };
     setConfirmation(booking);
     setStep("done");
@@ -246,13 +264,14 @@ export default function QrBookingPanel({
 
   return (
     <div className="grid gap-5 p-4 sm:p-6">
-      {/* Simple 4-step indicator */}
+      {/* Simple 5-step indicator */}
       <div className="flex flex-wrap items-center gap-2 text-xs font-semibold print:hidden">
         {[
           ["scan", "1. Scan QR"],
           ["questions", "2. Quick questions"],
-          ["pay", "3. Pay"],
-          ["done", "4. Confirmation copy"],
+          ["approval", "3. Doctor approval"],
+          ["pay", "4. Pay"],
+          ["done", "5. Confirmation copy"],
         ].map(([id, label]) => (
           <span
             key={id}
@@ -388,10 +407,74 @@ export default function QrBookingPanel({
               Back
             </button>
             <button type="submit" className="btn action !min-h-11 !px-6">
-              Continue to payment
+              Send for doctor approval
             </button>
           </div>
         </form>
+      )}
+
+      {step === "approval" && pendingBooking && (
+        <div className="grid justify-items-center gap-4 rounded-2xl border border-line bg-canvas/45 p-7 text-center">
+          {approvalStatus === "Waiting" && (
+            <>
+              <span className="grid size-14 place-items-center rounded-full bg-[#f9efe3] text-[#a45d19]">
+                <Icon name="clock" size={28} />
+              </span>
+              <h2 className="text-lg font-bold text-ink">Waiting for doctor approval</h2>
+              <p className="max-w-[46ch] text-sm text-muted">
+                <strong>{pendingBooking.doctorName}</strong> has been notified of your request (
+                <strong>{approvalId}</strong>) for <strong>{pendingBooking.reason}</strong> on{" "}
+                <strong>
+                  {pendingBooking.date} at {pendingBooking.time}
+                </strong>
+                . Once approved, you can complete payment here.
+              </p>
+              <span className="rounded-full bg-[#f9efe3] px-3.5 py-1.5 text-xs font-semibold text-[#a45d19]">
+                Status: Waiting for review in Approvals
+              </span>
+            </>
+          )}
+
+          {approvalStatus === "Approved" && (
+            <>
+              <span className="grid size-14 place-items-center rounded-full bg-primary-soft text-primary">
+                <Icon name="shield" size={28} />
+              </span>
+              <h2 className="text-lg font-bold text-primary">Approved by doctor</h2>
+              <p className="max-w-[46ch] text-sm text-muted">
+                <strong>{pendingBooking.doctorName}</strong> approved your consultation request. You
+                can now complete payment to confirm your slot and get your booking copy.
+              </p>
+              <button
+                type="button"
+                className="btn action !min-h-12 !px-7"
+                onClick={() => setStep("pay")}
+              >
+                Continue to payment (₹{fee})
+              </button>
+            </>
+          )}
+
+          {approvalStatus === "Sent back" && (
+            <>
+              <span className="grid size-14 place-items-center rounded-full bg-[#faeae9] text-[#b33d37]">
+                <Icon name="close" size={28} />
+              </span>
+              <h2 className="text-lg font-bold text-[#b33d37]">Request rejected by doctor</h2>
+              <p className="max-w-[46ch] text-sm text-muted">
+                <strong>{pendingBooking.doctorName}</strong> could not accept this slot. Please
+                choose another doctor or time slot.
+              </p>
+              <button
+                type="button"
+                className="btn action !min-h-11"
+                onClick={() => setStep("questions")}
+              >
+                Submit a new request
+              </button>
+            </>
+          )}
+        </div>
       )}
 
       {step === "pay" && (

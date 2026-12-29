@@ -1534,6 +1534,32 @@ function Workspace({
                 doctors={db.Doctors}
                 location={location}
                 defaultPatientName={patient ? db.Patients[0]?.name : undefined}
+                approvals={approvals}
+                onRequestConsultation={(pending) => {
+                  const id = `APR-QR-${pending.bookingId.slice(-4)}`;
+                  const today = new Date().toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                  });
+                  const newApproval: ApprovalItem = {
+                    id,
+                    title: `Consult request · ${pending.patientName} → ${pending.doctorName}`,
+                    details: `${pending.reason} · ${pending.date} at ${pending.time} · Phone: ${pending.phone}${pending.notes ? ` · ${pending.notes}` : ""}`,
+                    requestedBy: pending.patientName,
+                    approver: pending.doctorName,
+                    autoNextStep: "Unlocks payment for patient so they can confirm booking & receive login copy.",
+                    status: "Waiting",
+                    updatedAt: today,
+                  };
+                  setApprovals((prev) => [newApproval, ...prev]);
+                  void createApprovalApi(newApproval);
+                  onChange(db, `Consult approval requested · ${id} (${pending.patientName})`);
+                  notify(
+                    "New doctor consult request",
+                    `${pending.patientName} requested ${pending.doctorName} on ${pending.date} at ${pending.time}. Review in Approvals.`,
+                  );
+                  return id;
+                }}
                 onConfirmed={(booking) => {
                   const patientIdNew = `PAT-QR-${booking.bookingId.slice(-4)}`;
                   const userIdNew = `USR-QR-${booking.bookingId.slice(-4)}`;
