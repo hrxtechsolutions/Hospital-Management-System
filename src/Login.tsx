@@ -276,7 +276,7 @@ export default function Login({
             ← Back to Home
           </button>
         )}
-        <span>CarePoint Help</span>
+        <span>niramio Help</span>
       </footer>
     </main>
   );

@@ -44,7 +44,7 @@ export default function FilesPanel({
 
   function downloadMetadataCopy(file: StoredFile) {
     const text = [
-      "CAREPOINT DOCUMENT RECORD",
+      "NIRAMIO DOCUMENT RECORD",
       "-------------------------",
       `Document ID:     ${file.id}`,
       `File Name:       ${file.name}`,

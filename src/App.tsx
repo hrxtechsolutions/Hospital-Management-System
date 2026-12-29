@@ -1266,7 +1266,7 @@ function Workspace({
               const result = await requestNotificationPermission();
               setNotifPerm(result);
               if (result === "granted") {
-                sendWebNotification("CarePoint alerts enabled", "You will receive live updates here.");
+                sendWebNotification("niramio alerts enabled", "You will receive live updates here.");
                 setToast("Web notifications enabled.");
               } else if (result === "denied") {
                 setToast("Browser notifications are blocked in browser settings.");

@@ -210,7 +210,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
                 onClick={onSignIn}
                 className="inline-flex min-h-12 items-center gap-2 rounded-full bg-primary px-7 py-3 text-sm font-semibold text-white shadow-[0_6px_18px_rgba(40,107,74,0.2)] transition-all hover:-translate-y-0.5 hover:bg-primary-hover"
               >
-                Open CarePoint <Icon name="external" size={15} />
+                Open niramio <Icon name="external" size={15} />
               </button>
               <a
                 href="#services"
@@ -224,7 +224,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
               <div className="flex items-center justify-between rounded-2xl bg-forest-deep px-5 py-3.5 text-white">
                 <span className="flex items-center gap-2 text-sm font-semibold">
                   <Icon name="pulse" size={18} />
-                  CarePoint Workspace
+                  niramio Workspace
                 </span>
                 <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-[#e8f0e7]">
                   OPD-1 · Ground floor
@@ -260,7 +260,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
           <div className="grid items-center gap-10 lg:grid-cols-[1.05fr_0.95fr]">
             <div>
               <span className="inline-block rounded-full border border-line bg-white px-3.5 py-1 text-xs font-semibold text-muted">
-                About CarePoint
+                About niramio
               </span>
               <h2 className="mt-4 text-[clamp(1.85rem,3.2vw,2.65rem)] leading-[1.12] font-bold tracking-[-0.035em] text-ink">
                 Dedicated to Simplicity, Every Step of the Way
@@ -585,7 +585,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
               Address
             </h3>
             <p className="text-sm leading-relaxed text-muted">
-              CarePoint Health Center
+              niramio Health Center
               <br />
               24 Greenway Avenue, Central District
               <br />
@@ -609,7 +609,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
               >
                 +91 40 4123 8900
               </a>
-              <span className="text-xs text-muted">hello@carepoint.example</span>
+              <span className="text-xs text-muted">hello@niramio.example</span>
             </div>
             <div className="mt-1 flex flex-wrap items-center justify-center gap-2.5">
               <button
@@ -666,7 +666,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
 
         <div className="border-t border-[#c9d8c8]">
           <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-3 px-5 py-5 text-xs text-muted sm:px-6">
-            <span>© {new Date().getFullYear()} CarePoint. All rights reserved.</span>
+            <span>© {new Date().getFullYear()} niramio. All rights reserved.</span>
             <span>6-month automatic file retention policy</span>
           </div>
         </div>

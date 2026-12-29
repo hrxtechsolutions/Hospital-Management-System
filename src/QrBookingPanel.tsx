@@ -111,7 +111,7 @@ function drawConfirmationPng(booking: QrBookingConfirmation): Promise<void> {
 
     ctx.fillStyle = "#e8f0e7";
     ctx.font = "600 18px Inter, system-ui, sans-serif";
-    ctx.fillText("CAREPOINT · APPOINTMENT PASS", 88, 100);
+    ctx.fillText("NIRAMIO · APPOINTMENT PASS", 88, 100);
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "700 34px Inter, system-ui, sans-serif";
@@ -290,7 +290,7 @@ export default function QrBookingPanel({
           <p className="inline-flex items-center gap-2 rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
             Centralized Hospital QR
           </p>
-          <QrMatrix seed="CAREPOINT-CENTRAL-BOOKING" size={204} />
+          <QrMatrix seed="NIRAMIO-CENTRAL-BOOKING" size={204} />
           <div className="grid gap-1">
             <h2 className="text-lg font-bold text-ink">Scan once to book any doctor</h2>
             <p className="text-sm text-muted">
