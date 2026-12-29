@@ -12,6 +12,7 @@ import {
 import {
   ROLES,
   LOCATIONS_BY_ROLE,
+  ROLE_DEPARTMENTS,
   canAccess,
   canAccessLocation,
   listResourcesForRole,
@@ -68,6 +69,16 @@ test("Location contracts restrict each role to assigned locations", () => {
   for (const role of ROLES) {
     assert.ok(LOCATIONS_BY_ROLE[role].length >= 1, `${role} must have >= 1 location`);
   }
+});
+
+test("Full enterprise ROLE_DEPARTMENTS covers all 30 roles with non-empty assignments", () => {
+  const keys = Object.keys(ROLE_DEPARTMENTS);
+  assert.equal(keys.length, 30);
+  for (const key of keys) {
+    assert.ok(ROLE_DEPARTMENTS[key].length >= 1, `${key} must have >= 1 department`);
+  }
+  assert.deepEqual(ROLE_DEPARTMENTS.SuperAdmin, ["All Departments"]);
+  assert.deepEqual(ROLE_DEPARTMENTS.Patient, ["Patient Portal"]);
 });
 
 test("Initial SQL migration file exists and contains all core tables + indexes", () => {

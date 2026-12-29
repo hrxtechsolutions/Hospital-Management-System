@@ -58,6 +58,228 @@ export const LOCATIONS_BY_ROLE: Record<Role, readonly string[]> = {
   Patient: ["Patient Portal"],
 };
 
+/**
+ * Full Enterprise Role → Departments / Units catalogue (30 roles).
+ * Used as the target RBAC expansion map for multi-department deployments.
+ */
+export const ROLE_DEPARTMENTS = {
+  SuperAdmin: ["All Departments"],
+
+  Admin: [
+    "Hospital Administration",
+    "Department Management",
+    "Staff Management",
+    "Hospital Operations",
+  ],
+
+  Reception: [
+    "Registration Desk",
+    "Appointment Desk",
+    "OPD-1",
+    "OPD-2",
+    "Admission Desk",
+    "Discharge Desk",
+    "Enquiry Desk",
+  ],
+
+  Doctor: [
+    "OPD-1",
+    "OPD-2",
+    "Emergency",
+    "General Ward",
+    "Pediatric Ward",
+    "Maternity Ward",
+    "ICU",
+    "NICU",
+    "PICU",
+    "Operation Theatre",
+    "Speciality Departments",
+  ],
+
+  Nurse: [
+    "OPD-1",
+    "OPD-2",
+    "Emergency",
+    "General Ward",
+    "Pediatric Ward",
+    "Maternity Ward",
+    "ICU",
+    "NICU",
+    "PICU",
+    "Operation Theatre",
+    "Recovery Room",
+    "Nursing Station",
+    "Injection and Dressing Room",
+  ],
+
+  Lab: [
+    "Central Laboratory",
+    "Diagnostic Sample Desk",
+    "Pathology",
+    "Microbiology",
+    "Biochemistry",
+    "Hematology",
+    "Sample Collection Center",
+  ],
+
+  Radiology: [
+    "Diagnostic Center",
+    "X-Ray",
+    "CT Scan",
+    "MRI",
+    "Ultrasound",
+    "Mammography",
+  ],
+
+  Pharmacy: [
+    "OPD Pharmacy",
+    "IPD Pharmacy",
+    "Emergency Pharmacy",
+    "Central Medicine Store",
+  ],
+
+  Cashier: [
+    "Billing Desk",
+    "Registration Desk",
+    "OPD Billing",
+    "IPD Billing",
+    "Emergency Billing",
+    "Pharmacy Billing",
+    "Diagnostic Billing",
+  ],
+
+  InsuranceOfficer: [
+    "Insurance Desk",
+    "TPA Desk",
+    "Government Health Schemes",
+    "Claims Department",
+  ],
+
+  Surgeon: [
+    "Operation Theatre",
+    "Surgical Ward",
+    "Preoperative Room",
+    "Recovery Room",
+  ],
+
+  Anesthesiologist: [
+    "Operation Theatre",
+    "Preoperative Room",
+    "Recovery Room",
+    "ICU",
+  ],
+
+  BloodBankStaff: [
+    "Blood Bank",
+    "Blood Collection Center",
+    "Blood Storage Unit",
+  ],
+
+  Physiotherapist: [
+    "Physiotherapy Department",
+    "Rehabilitation Center",
+  ],
+
+  Dietitian: [
+    "Nutrition Department",
+    "Diet Planning",
+    "Patient Food Services",
+  ],
+
+  CanteenStaff: [
+    "Hospital Canteen",
+    "Hospital Kitchen",
+    "Patient Food Distribution",
+  ],
+
+  HR: [
+    "Human Resources",
+    "Recruitment",
+    "Attendance",
+    "Payroll",
+    "Staff Scheduling",
+  ],
+
+  Accountant: [
+    "Accounts Department",
+    "Finance Department",
+    "Expense Management",
+    "Revenue Management",
+  ],
+
+  InventoryManager: [
+    "Central Store",
+    "Medical Supplies Store",
+    "Equipment Store",
+    "Consumables Store",
+  ],
+
+  ProcurementOfficer: [
+    "Purchase Department",
+    "Vendor Management",
+    "Central Store",
+  ],
+
+  MedicalRecordsOfficer: [
+    "Medical Records Department",
+    "Health Information Management",
+  ],
+
+  AmbulanceStaff: [
+    "Ambulance Department",
+    "Emergency Transport",
+  ],
+
+  Housekeeping: [
+    "Housekeeping Department",
+    "Ward Cleaning",
+    "Sanitation",
+    "Laundry",
+  ],
+
+  MaintenanceStaff: [
+    "Facility Management",
+    "Biomedical Equipment",
+    "Electrical Maintenance",
+    "Water Supply",
+    "Medical Gas Systems",
+  ],
+
+  CSSDStaff: [
+    "Central Sterile Services Department",
+    "Sterilization Unit",
+  ],
+
+  SecurityStaff: [
+    "Hospital Security",
+    "Visitor Management",
+    "Entry and Exit Gates",
+  ],
+
+  QualityOfficer: [
+    "Quality Assurance",
+    "Infection Control",
+    "Patient Safety",
+    "Compliance",
+  ],
+
+  ITSupport: [
+    "IT Department",
+    "Technical Support",
+  ],
+
+  HospitalManagement: [
+    "Management Dashboard",
+    "Hospital Reports",
+    "Financial Reports",
+    "Operational Reports",
+  ],
+
+  Patient: ["Patient Portal"],
+} as const;
+
+export type EnterpriseRole = keyof typeof ROLE_DEPARTMENTS;
+
 const ALL: readonly AccessAction[] = ["read", "create", "update", "delete", "approve", "export"];
 
 export const PERMISSION_MATRIX: Record<Role, Partial<Record<Resource, readonly AccessAction[]>>> = {
