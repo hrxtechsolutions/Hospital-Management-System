@@ -4,20 +4,144 @@ import type { StoredFile } from "./retention";
 import type { Department } from "./departments";
 
 const descriptions: Record<string, string> = {
+  "Administration Office": "Hospital-wide administration & oversight",
   "OPD-1": "Outpatient clinic · Ground floor",
   "OPD-2": "Outpatient clinic · First floor",
   Emergency: "24/7 triage & urgent care",
+  "Emergency Registration Desk": "Urgent arrivals & fast-track intake",
   "General Ward": "Inpatient beds & general nursing",
   "Pediatric Ward": "Child care ward & observations",
+  "Maternity Ward": "Maternal care & inpatient beds",
+  "Private Ward": "Private inpatient rooms & care",
+  ICU: "Intensive care unit · Critical monitoring",
+  NICU: "Neonatal intensive care unit",
+  PICU: "Pediatric intensive care unit",
+  HDU: "High dependency unit",
+  "Operation Theatre": "Surgical scheduling & OT workflows",
+  "Recovery Room": "Post-procedure monitoring",
+  "Labor Room": "Delivery & maternal care suite",
+  "Dialysis Unit": "Renal dialysis sessions & care",
+  "Consultation Room": "Specialist outpatient consultations",
+  "Isolation Ward": "Infectious disease isolation beds",
+  "Observation Room": "Short-stay monitoring & vitals",
+  "Injection Room": "Injection & medication administration",
+  "Dressing Room": "Wound care & dressing procedures",
+  "Vaccination Room": "Immunization & vaccine records",
+  "Nursing Station": "Shift handovers, tasks & bedside vitals",
   "Registration Desk": "New arrivals, check-ins & queues",
+  "Appointment Desk": "Visit booking & schedule coordination",
+  "Enquiry Desk": "Visitor info & patient support",
+  "Admission Desk": "Inpatient bed allocation & intake",
+  "Discharge Desk": "Discharge summaries & bed release",
+  "Diagnostic Reception": "Scan & lab arrival check-in",
+  "Diagnostic Center": "Imaging, scans & diagnostics",
   "Central Laboratory": "Sample processing & verified reports",
   "Diagnostic Sample Desk": "Specimen collection & labeling",
+  "Sample Collection Center": "Walk-in sample collection",
+  "Pathology Laboratory": "Pathology tests & reporting",
+  "Biochemistry Laboratory": "Biochemistry assays & results",
+  "Microbiology Laboratory": "Microbiology cultures & reports",
+  "Hematology Laboratory": "Blood counts & hematology analysis",
+  "Histopathology Laboratory": "Tissue pathology & reporting",
+  "Emergency Laboratory": "STAT urgent lab testing",
+  "Molecular Diagnostics Laboratory": "PCR & molecular diagnostics",
   "OPD Pharmacy": "Outpatient prescription dispensing",
   "IPD Pharmacy": "Inpatient ward medication supply",
   "Emergency Pharmacy": "Urgent & critical medicine counter",
+  "Central Medicine Store": "Bulk medicine stock & batches",
+  "Pharmacy Dispensing Counter": "Direct prescription dispensing",
+  "Medicine Return Counter": "Returned medicine verification",
   "Billing Desk": "Invoices, payments & receipts",
+  "OPD Billing Counter": "Outpatient fee collection",
+  "IPD Billing Counter": "Inpatient billing & deposits",
+  "Emergency Billing Counter": "Emergency fee & billing desk",
+  "Pharmacy Billing Counter": "Medicine invoice & receipt counter",
+  "Diagnostic Billing Counter": "Lab & imaging billing counter",
+  "Discharge Billing Counter": "Final settlement & clearance",
+  "Insurance Desk": "Insurance pre-auth & TPA claims",
+  "Central Store": "Supplies, procurement & inventory",
+  "Blood Bank": "Blood inventory, crossmatch & issue",
+  "Medical Records Room": "Archived files & 6-month retention",
+  "Hospital Canteen": "Patient diets & food services",
   "Patient Portal": "Your visits, reports & bills",
 };
+
+export function allowedTileSetForLocation(location: string): Set<string> | null {
+  if (location === "Administration Office" || location === "Patient Portal") {
+    return null; // null = show all role-permitted tiles
+  }
+  const l = location.toLowerCase();
+  if (l.includes("pharmacy") || l.includes("medicine")) {
+    return new Set(["Approvals", "Departments", "Pharmacy", "Patients", "Billing", "Files"]);
+  }
+  if (l.includes("laboratory") || l.includes("sample") || l.includes("diagnostic center")) {
+    return new Set(["Approvals", "Departments", "Operations", "Lab", "Patients", "Files"]);
+  }
+  if (l.includes("billing") || l.includes("insurance")) {
+    return new Set(["Approvals", "Departments", "Operations", "Billing", "Patients", "Reports", "Files"]);
+  }
+  if (l.includes("blood bank")) {
+    return new Set(["Approvals", "Departments", "Operations", "Lab", "Patients", "Files"]);
+  }
+  if (l.includes("canteen")) {
+    return new Set(["Approvals", "Departments", "Operations", "Files"]);
+  }
+  if (l.includes("central store")) {
+    return new Set(["Approvals", "Departments", "Operations", "Pharmacy", "Files"]);
+  }
+  if (l.includes("medical records")) {
+    return new Set(["Approvals", "Departments", "Operations", "Patients", "Files", "Reports", "Activity"]);
+  }
+  if (l.includes("registration") || l.includes("appointment") || l.includes("enquiry") || l.includes("diagnostic reception")) {
+    return new Set(["QR Booking", "Approvals", "Departments", "Operations", "Appointments", "Patients", "Doctors", "Billing", "Files"]);
+  }
+  if (l.includes("admission") || l.includes("discharge")) {
+    return new Set(["Approvals", "Departments", "Operations", "Admissions", "Patients", "Doctors", "Billing", "Files"]);
+  }
+  if (l.includes("operation theatre") || l.includes("recovery") || l.includes("labor") || l.includes("dialysis")) {
+    return new Set(["Approvals", "Departments", "Operations", "Patients", "Doctors", "Consultations", "Nursing", "Admissions", "Files"]);
+  }
+  if (l.includes("emergency") || l.includes("icu") || l.includes("nicu") || l.includes("picu") || l.includes("hdu") || l.includes("isolation") || l.includes("observation")) {
+    return new Set(["Approvals", "Departments", "Operations", "Patients", "Doctors", "Consultations", "Nursing", "Admissions", "Lab", "Pharmacy", "Files"]);
+  }
+  if (l.includes("ward") || l.includes("nursing") || l.includes("injection") || l.includes("dressing") || l.includes("vaccination")) {
+    return new Set(["Approvals", "Departments", "Operations", "Patients", "Doctors", "Nursing", "Admissions", "Pharmacy", "Files"]);
+  }
+  if (l.includes("opd") || l.includes("consultation")) {
+    return new Set(["QR Booking", "Approvals", "Departments", "Operations", "Appointments", "Patients", "Doctors", "Consultations", "Lab", "Pharmacy", "Files"]);
+  }
+  return null;
+}
+
+export function scopeDesksByLocation(desks: string[], location: string): string[] {
+  if (location === "Administration Office") return desks;
+  const l = location.toLowerCase();
+  if (l.includes("operation theatre") || l.includes("recovery")) {
+    return desks.filter((d) => ["Operating rooms", "Blood bank", "Care plans", "Handover", "Nursing tasks", "Documents"].includes(d));
+  }
+  if (l.includes("emergency") || l.includes("icu") || l.includes("nicu") || l.includes("picu") || l.includes("hdu")) {
+    return desks.filter((d) => ["Emergency", "Operating rooms", "Radiology", "Blood bank", "Ambulance", "Handover", "Nursing tasks", "Care plans", "Documents"].includes(d));
+  }
+  if (l.includes("laboratory") || l.includes("sample") || l.includes("diagnostic")) {
+    return desks.filter((d) => ["Lab samples", "Radiology", "Referrals", "Documents"].includes(d));
+  }
+  if (l.includes("billing") || l.includes("insurance")) {
+    return desks.filter((d) => ["Insurance", "Documents"].includes(d));
+  }
+  if (l.includes("central store")) {
+    return desks.filter((d) => ["Procurement", "Suppliers", "Documents"].includes(d));
+  }
+  if (l.includes("blood bank")) {
+    return desks.filter((d) => ["Blood bank", "Lab samples", "Documents"].includes(d));
+  }
+  if (l.includes("canteen")) {
+    return desks.filter((d) => ["Housekeeping", "Suppliers", "Procurement", "Documents"].includes(d));
+  }
+  if (l.includes("registration") || l.includes("appointment") || l.includes("enquiry") || l.includes("opd")) {
+    return desks.filter((d) => ["Visit queue", "Waitlist", "Referrals", "Insurance", "Documents"].includes(d));
+  }
+  return desks;
+}
 
 export function locationDescription(location: string): string {
   return descriptions[location] ?? "Active care unit";

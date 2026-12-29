@@ -23,8 +23,10 @@ import {
 import { seedApprovals, type ApprovalItem } from "./approvals";
 import { pruneExpiredFiles, seedFiles, type StoredFile } from "./retention";
 import {
+  allowedTileSetForLocation,
   locationDescription,
   scopeApprovalsByLocation,
+  scopeDesksByLocation,
   scopeFilesByLocation,
   scopeRowsByLocation,
 } from "./location-scope";
@@ -1119,10 +1121,13 @@ function Workspace({
   const canSeeFiles = !patient;
   const canSeeApprovals = !patient;
   const canSeeDepartments = !patient;
-  const allowedDesks = deskNames.filter((n) => canOpen(role, n));
+  const allowedDesks = scopeDesksByLocation(
+    deskNames.filter((n) => canOpen(role, n)),
+    location,
+  );
   const canSeeOperations = !patient && allowedDesks.length > 0;
   const canSeeQrBooking = ["Patient", "Reception", "Doctor"].includes(role);
-  const tabs: (
+  const roleTiles: (
     | Area
     | "Approvals"
     | "Departments"
@@ -1141,6 +1146,10 @@ function Workspace({
     ...(canSeeReports ? (["Reports"] as const) : []),
     ...(canSeeActivity ? (["Activity"] as const) : []),
   ];
+  const locationTileAllow = allowedTileSetForLocation(location);
+  const tabs = locationTileAllow
+    ? roleTiles.filter((t) => locationTileAllow.has(t))
+    : roleTiles;
 
   const shortcuts: Record<Role, Action[]> = {
     Admin: ["patient", "appointment", "bill"],
@@ -1308,10 +1317,12 @@ function Workspace({
             onChange={(e) => {
               const nextLoc = e.target.value as LocationName;
               setLocation(nextLoc);
+              setSection(null);
+              setActiveDesk(null);
               setDetail(null);
               setFilter("");
               setQuery("");
-              setToast(`Switched to ${nextLoc} — showing ${nextLoc} details.`);
+              setToast(`Switched to ${nextLoc} — showing ${nextLoc} tiles & data.`);
             }}
             className="h-9 rounded border border-white/25 bg-[#194430] px-2.5 text-xs font-medium text-white outline-none focus:border-white"
           >
@@ -1765,7 +1776,7 @@ function Workspace({
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                    {allowedDesks.map((deskName) => (
+                    {(allowedDesks as DeskName[]).map((deskName) => (
                       <button
                         key={deskName}
                         type="button"
