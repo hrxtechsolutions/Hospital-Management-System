@@ -5,7 +5,16 @@ import type { Entry } from "./hospital-demo";
 
 import { LOCATIONS_BY_ROLE } from "./contracts/access";
 
-export const locationsByRole: Record<Role, readonly string[]> = LOCATIONS_BY_ROLE;
+export const locationsByRole: Record<Role, readonly string[]> = {
+  Admin: LOCATIONS_BY_ROLE.Admin ?? ["Administration Office"],
+  Reception: LOCATIONS_BY_ROLE.Reception ?? ["Registration Desk"],
+  Doctor: LOCATIONS_BY_ROLE.Doctor ?? ["OPD-1"],
+  Nurse: LOCATIONS_BY_ROLE.Nurse ?? ["General Ward"],
+  Lab: LOCATIONS_BY_ROLE.Lab ?? ["Central Laboratory"],
+  Pharmacy: LOCATIONS_BY_ROLE.Pharmacy ?? ["OPD Pharmacy"],
+  Cashier: LOCATIONS_BY_ROLE.Cashier ?? ["Billing Desk"],
+  Patient: LOCATIONS_BY_ROLE.Patient ?? ["Patient Portal"],
+};
 
 export type LocationName = string;
 
