@@ -3,23 +3,9 @@ import { Brand, Icon } from "./ui";
 import { demoEmail, demoPassword, demoRoles, signIn, type Role } from "./demo-auth";
 import type { Entry } from "./hospital-demo";
 
-export const locationsByRole: Record<Role, readonly string[]> = {
-  Admin: [
-    "OPD-1",
-    "OPD-2",
-    "Emergency",
-    "General Ward",
-    "Pediatric Ward",
-    "Registration Desk",
-  ],
-  Reception: ["Registration Desk", "OPD-1", "OPD-2"],
-  Doctor: ["OPD-1", "OPD-2", "Emergency", "General Ward", "Pediatric Ward"],
-  Nurse: ["General Ward", "Pediatric Ward", "Emergency", "OPD-1"],
-  Lab: ["Central Laboratory", "Diagnostic Sample Desk"],
-  Pharmacy: ["OPD Pharmacy", "IPD Pharmacy", "Emergency Pharmacy"],
-  Cashier: ["Billing Desk", "Registration Desk"],
-  Patient: ["Patient Portal"],
-};
+import { LOCATIONS_BY_ROLE } from "./contracts/access";
+
+export const locationsByRole: Record<Role, readonly string[]> = LOCATIONS_BY_ROLE;
 
 export type LocationName = string;
 
