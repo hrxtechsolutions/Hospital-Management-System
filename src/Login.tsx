@@ -30,7 +30,8 @@ export default function Login({
 
   // Step 2 state (shown only after valid email + password confirmation)
   const [verified, setVerified] = useState<{ role: Role; email: string } | null>(null);
-  const [location, setLocation] = useState<string>("OPD-1");
+  const [location, setLocation] = useState<string>("Administration Office");
+  const [locationQuery, setLocationQuery] = useState("");
 
   const locked = (attempts[email.trim().toLowerCase()] ?? 0) >= 5;
 
@@ -53,6 +54,7 @@ export default function Login({
     }
 
     setLocation(roleLocations[0]);
+    setLocationQuery("");
     setVerified({ role: result.role, email: cleanEmail });
     setError("");
   }
@@ -196,54 +198,83 @@ export default function Login({
                   <span className="text-xs text-[#e5efe8]">Step 2 of 2</span>
                 </div>
 
-                <form onSubmit={submitLocation} className="grid gap-5 p-6 sm:p-7">
+                <form onSubmit={submitLocation} className="grid gap-4 p-6 sm:p-7">
                   <p className="rounded-lg bg-primary-soft px-3.5 py-2.5 text-xs text-primary">
                     Signed in as <strong>{verified.role}</strong> ({verified.email}). Choose your
                     assigned location to continue.
                   </p>
 
-                  <div className="grid items-center gap-1.5 sm:grid-cols-[110px_1fr] sm:gap-3">
-                    <label
-                      htmlFor="location"
-                      className="text-sm font-semibold text-ink sm:text-right"
-                    >
-                      Location <span className="text-[#b33d37]">*</span>
-                    </label>
-                    <select
-                      id="location"
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                      className="h-11 w-full rounded-lg border border-line bg-canvas/50 px-3 text-sm text-ink outline-none focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/20"
-                    >
-                      {allowedLocations.map((loc) => (
-                        <option key={loc} value={loc}>
-                          {loc}
-                        </option>
-                      ))}
-                    </select>
+                  {allowedLocations.length > 6 && (
+                    <div className="flex h-10 items-center gap-2 rounded-lg border border-line bg-canvas/50 px-3 focus-within:border-primary focus-within:bg-white focus-within:ring-2 focus-within:ring-primary/20">
+                      <Icon name="search" size={15} />
+                      <input
+                        type="search"
+                        value={locationQuery}
+                        onChange={(e) => setLocationQuery(e.target.value)}
+                        placeholder="Search location…"
+                        aria-label="Search location"
+                        className="h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none! placeholder:text-muted"
+                      />
+                    </div>
+                  )}
+
+                  <div
+                    role="radiogroup"
+                    aria-label="Login location"
+                    className="grid max-h-[210px] gap-1.5 overflow-y-auto pr-1"
+                  >
+                    {allowedLocations
+                      .filter((loc) =>
+                        loc.toLowerCase().includes(locationQuery.trim().toLowerCase()),
+                      )
+                      .map((loc) => {
+                        const selected = location === loc;
+                        return (
+                          <button
+                            key={loc}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => setLocation(loc)}
+                            className={`flex min-h-10 w-full items-center justify-between rounded-lg border px-3.5 py-2 text-left text-sm transition-colors ${
+                              selected
+                                ? "border-primary bg-primary text-white font-semibold"
+                                : "border-line bg-white text-ink hover:border-primary/50 hover:bg-primary-soft/50"
+                            }`}
+                          >
+                            <span>{loc}</span>
+                            {selected && <Icon name="shield" size={14} />}
+                          </button>
+                        );
+                      })}
+                    {allowedLocations.filter((loc) =>
+                      loc.toLowerCase().includes(locationQuery.trim().toLowerCase()),
+                    ).length === 0 && (
+                      <p className="py-4 text-center text-xs text-muted">
+                        No locations match &ldquo;{locationQuery}&rdquo;.
+                      </p>
+                    )}
                   </div>
 
-                  <div className="grid gap-2 sm:grid-cols-[110px_1fr] sm:gap-3">
-                    <span className="hidden sm:block" />
-                    <div className="grid gap-2">
-                      <button
-                        type="submit"
-                        className="flex min-h-11 w-full items-center justify-center rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary-hover"
-                      >
-                        Continue
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVerified(null);
-                          setPassword("");
-                          setError("");
-                        }}
-                        className="min-h-10 rounded-lg text-xs font-semibold text-muted hover:bg-canvas hover:text-ink"
-                      >
-                        ← Use a different account
-                      </button>
-                    </div>
+                  <div className="grid gap-2 pt-1">
+                    <button
+                      type="submit"
+                      className="flex min-h-11 w-full items-center justify-center rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary-hover"
+                    >
+                      Continue to {location}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVerified(null);
+                        setPassword("");
+                        setLocationQuery("");
+                        setError("");
+                      }}
+                      className="min-h-10 rounded-lg text-xs font-semibold text-muted hover:bg-canvas hover:text-ink"
+                    >
+                      ← Use a different account
+                    </button>
                   </div>
                 </form>
               </>
