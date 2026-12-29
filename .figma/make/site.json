@@ -1,1 +1,11 @@
-{}
+{
+  "title": "niramio · Hospital Management System",
+  "description": "Simple, calm, connected hospital management — scheduling, clinical records, approvals, QR booking, and 6-month automatic file retention.",
+  "language": "en",
+  "icons": {
+    "icon": "/favicon.png"
+  },
+  "openGraph": {
+    "image": "/niramio-logo.png"
+  }
+}
