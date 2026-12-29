@@ -6,14 +6,10 @@ import { Dialog, Icon } from "./ui";
 
 export default function DepartmentsPanel({
   role,
-  pausedIds,
-  onToggleStatus,
   onOpenModule,
   onRequestApproval,
 }: {
   role: Role;
-  pausedIds: number[];
-  onToggleStatus: (dept: Department) => void;
   onOpenModule: (module: Area | "Approvals" | "Files" | "Reports") => void;
   onRequestApproval: (dept: Department) => void;
 }) {
@@ -31,8 +27,6 @@ export default function DepartmentsPanel({
     return matchCat && matchQuery;
   });
 
-  const activeCount = allDepartments.length - pausedIds.length;
-
   return (
     <div className="grid gap-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#c9d8c8] bg-primary-soft p-4">
@@ -41,8 +35,8 @@ export default function DepartmentsPanel({
             Complete hospital directory · {allDepartments.length} departments &amp; units
           </p>
           <p className="text-xs text-muted">
-            {activeCount} active across {departmentCategories.length} categories · Tap any
-            department to view workflow, toggle status, or send a request.
+            Across {departmentCategories.length} categories · Tap any department to view its
+            workflow and linked module.
           </p>
         </div>
         <div className="flex h-11 w-full items-center gap-2 rounded-lg border border-line bg-white px-3 sm:w-64">
@@ -87,38 +81,31 @@ export default function DepartmentsPanel({
       </div>
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {visible.map((dept) => {
-          const paused = pausedIds.includes(dept.id);
-          return (
-            <button
-              key={dept.id}
-              type="button"
-              onClick={() => setActive(dept)}
-              className="group flex flex-col justify-between gap-2 rounded-xl border border-line bg-white p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary hover:bg-primary-soft/45"
-            >
-              <div className="flex w-full items-start justify-between gap-2">
-                <span className="text-[11px] font-semibold text-muted tabular-nums">
-                  {dept.code}
+        {visible.map((dept) => (
+          <button
+            key={dept.id}
+            type="button"
+            onClick={() => setActive(dept)}
+            className="group flex flex-col justify-between gap-2 rounded-xl border border-line bg-white p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary hover:bg-primary-soft/45"
+          >
+            <div className="flex w-full items-start justify-between gap-2">
+              <span className="text-[11px] font-semibold text-muted tabular-nums">
+                {dept.code}
+              </span>
+              {dept.moduleLink && (
+                <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary">
+                  {dept.moduleLink}
                 </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                    paused
-                      ? "bg-[#f9efe3] text-[#a45d19]"
-                      : "bg-primary-soft text-[#2f7651]"
-                  }`}
-                >
-                  {paused ? "Paused" : "Active"}
-                </span>
-              </div>
-              <div>
-                <h3 className="text-sm font-semibold text-ink group-hover:text-primary">
-                  {dept.name}
-                </h3>
-                <p className="mt-0.5 text-xs text-muted">{dept.categoryName}</p>
-              </div>
-            </button>
-          );
-        })}
+              )}
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-ink group-hover:text-primary">
+                {dept.name}
+              </h3>
+              <p className="mt-0.5 text-xs text-muted">{dept.categoryName}</p>
+            </div>
+          </button>
+        ))}
       </div>
 
       {visible.length === 0 && (
@@ -172,13 +159,6 @@ export default function DepartmentsPanel({
                   Send request for approval
                 </button>
               )}
-              <button
-                type="button"
-                className="btn !min-h-11"
-                onClick={() => onToggleStatus(active)}
-              >
-                {pausedIds.includes(active.id) ? "Mark Active" : "Pause unit"}
-              </button>
             </div>
           </div>
         </Dialog>

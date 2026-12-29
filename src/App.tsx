@@ -16,7 +16,6 @@ import {
   fetchBootstrap,
   logActivityApi,
   subscribeEvents,
-  toggleDeptStatusApi,
   updateApprovalApi,
   uploadFileApi,
 } from "./api";
@@ -976,6 +975,7 @@ function Workspace({
   );
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
+  const [doctorFilter, setDoctorFilter] = useState("");
   const [segment, setSegment] = useState("");
   const [view, setView] = useState<"List" | "Calendar" | "Board">("List");
   const [detail, setDetail] = useState<string | null>(null);
@@ -987,14 +987,12 @@ function Workspace({
   );
   const [autoDeletedCount, setAutoDeletedCount] = useState<number>(0);
   const [approvals, setApprovals] = useState<ApprovalItem[]>(seedApprovals);
-  const [pausedDeptIds, setPausedDeptIds] = useState<number[]>([]);
 
   async function syncFromNeon() {
     const data = await fetchBootstrap();
     if (!data?.ok) return;
     setApprovals(data.approvals);
     setFiles(data.files);
-    setPausedDeptIds(data.departments.filter((d) => d.status === "Paused").map((d) => d.id));
     if (data.autoDeleted.length > 0) {
       setAutoDeletedCount((c) => c + data.autoDeleted.length);
       notify(
@@ -1046,6 +1044,9 @@ function Workspace({
   const filtered = ordered.filter(
     (row) =>
       (!filter || statusFor(row) === filter) &&
+      (!doctorFilter ||
+        area !== "Appointments" ||
+        row.data.doctor === doctorFilter) &&
       (!query.trim() ||
         [row.id, row.name, statusFor(row), ...describe(db, area!, row).map(([, v]) => v)]
           .join(" ")
@@ -1627,19 +1628,6 @@ function Workspace({
             ) : section === "Departments" ? (
               <DepartmentsPanel
                 role={role}
-                pausedIds={pausedDeptIds}
-                onToggleStatus={(dept) => {
-                  const isPaused = pausedDeptIds.includes(dept.id);
-                  setPausedDeptIds((prev) =>
-                    isPaused ? prev.filter((id) => id !== dept.id) : [...prev, dept.id],
-                  );
-                  void toggleDeptStatusApi(dept.id, isPaused ? "Active" : "Paused", role);
-                  onChange(
-                    db,
-                    `${dept.code} ${dept.name} · ${isPaused ? "Activated" : "Paused"}`,
-                  );
-                  setToast(`${dept.name} marked ${isPaused ? "Active" : "Paused"}.`);
-                }}
                 onOpenModule={(mod) => selectSection(mod)}
                 onRequestApproval={(dept) => {
                   const today = new Date().toLocaleDateString("en-US", {
@@ -1804,6 +1792,21 @@ function Workspace({
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                       />
+                      {area === "Appointments" && !patient && (
+                        <select
+                          className="mini"
+                          aria-label="Filter by doctor"
+                          value={doctorFilter}
+                          onChange={(e) => setDoctorFilter(e.target.value)}
+                        >
+                          <option value="">All doctors</option>
+                          {db.Doctors.map((doc) => (
+                            <option key={doc.id} value={doc.id}>
+                              {doc.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {statuses.length > 1 && (
                         <select
                           className="mini"
