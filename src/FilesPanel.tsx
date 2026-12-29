@@ -39,7 +39,29 @@ export default function FilesPanel({
   const inputRef = useRef<HTMLInputElement>(null);
   const [category, setCategory] = useState<StoredFile["category"]>("Lab report");
   const [query, setQuery] = useState("");
+  const [viewing, setViewing] = useState<(StoredFile & { hasContent?: boolean }) | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<StoredFile | null>(null);
+
+  function downloadMetadataCopy(file: StoredFile) {
+    const text = [
+      "CAREPOINT DOCUMENT RECORD",
+      "-------------------------",
+      `Document ID:     ${file.id}`,
+      `File Name:       ${file.name}`,
+      `Category:        ${file.category}`,
+      `File Size:       ${file.sizeLabel}`,
+      `Uploaded By:     ${file.uploadedBy}`,
+      `Uploaded On:     ${file.uploadedAt}`,
+      `Auto-deletes On: ${file.expiresAt} (${daysUntilExpiry(file)} days left)`,
+      `Status:          ${fileStatusLabel(file)}`,
+    ].join("\n");
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${file.id}-${file.name.replace(/\.[^.]+$/, "")}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   const visible = files.filter((f) =>
     `${f.id} ${f.name} ${f.category} ${f.uploadedBy}`.toLowerCase().includes(query.toLowerCase()),
@@ -163,7 +185,13 @@ export default function FilesPanel({
                 return (
                   <tr key={file.id} className="hover:bg-primary-soft/45">
                     <td className="p-3">
-                      <p className="font-semibold text-ink">{file.name}</p>
+                      <button
+                        type="button"
+                        onClick={() => setViewing(file)}
+                        className="text-left font-semibold text-primary hover:underline"
+                      >
+                        {file.name}
+                      </button>
                       <p className="text-xs text-muted">
                         {file.id} · {file.sizeLabel} · {file.uploadedBy}
                       </p>
@@ -190,13 +218,28 @@ export default function FilesPanel({
                     </td>
                     <td className="p-3 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        {file.hasContent && (
+                        <button
+                          type="button"
+                          className="mini !min-h-11 text-primary hover:bg-primary-soft"
+                          onClick={() => setViewing(file)}
+                        >
+                          View
+                        </button>
+                        {file.hasContent ? (
                           <a
                             href={`/api/files/${encodeURIComponent(file.id)}/download`}
                             className="mini !min-h-11 text-primary hover:bg-primary-soft"
                           >
                             Download
                           </a>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mini !min-h-11 text-primary hover:bg-primary-soft"
+                            onClick={() => downloadMetadataCopy(file)}
+                          >
+                            Download
+                          </button>
                         )}
                         <button
                           type="button"
@@ -213,6 +256,69 @@ export default function FilesPanel({
             </tbody>
           </table>
         </div>
+      )}
+
+      {viewing && (
+        <Dialog title={viewing.name} onClose={() => setViewing(null)}>
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-muted">Document ID</dt>
+              <dd className="font-semibold text-ink">{viewing.id}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">Category</dt>
+              <dd className="font-semibold text-ink">{viewing.category}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">Uploaded by</dt>
+              <dd className="font-semibold text-ink">{viewing.uploadedBy}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">File size</dt>
+              <dd className="font-semibold text-ink">{viewing.sizeLabel}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">Uploaded on</dt>
+              <dd className="font-semibold text-ink">{dateLabel(viewing.uploadedAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">Auto-deletes on</dt>
+              <dd className="font-semibold text-ink">
+                {dateLabel(viewing.expiresAt)} ({daysUntilExpiry(viewing)} days left)
+              </dd>
+            </div>
+          </dl>
+
+          {!viewing.hasContent && (
+            <p className="mt-4 rounded-lg bg-canvas px-3 py-2.5 text-xs text-muted">
+              Sample record created without an attached PDF binary. Upload a real file via{" "}
+              <strong className="text-ink">+ Upload file</strong> to store and download the exact
+              document from Neon Postgres.
+            </p>
+          )}
+
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
+            <button type="button" className="btn !min-h-11" onClick={() => setViewing(null)}>
+              Close
+            </button>
+            {viewing.hasContent ? (
+              <a
+                href={`/api/files/${encodeURIComponent(viewing.id)}/download`}
+                className="btn action !min-h-11"
+              >
+                Download file
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="btn action !min-h-11"
+                onClick={() => downloadMetadataCopy(viewing)}
+              >
+                Download record copy
+              </button>
+            )}
+          </div>
+        </Dialog>
       )}
 
       {confirmDelete && (
