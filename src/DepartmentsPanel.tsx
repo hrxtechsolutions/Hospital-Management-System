@@ -1,14 +1,17 @@
 import { useState } from "react";
 import { allDepartments, departmentCategories, type Department } from "./departments";
 import type { Area } from "./hospital-demo";
+import type { Role } from "./demo-auth";
 import { Dialog, Icon } from "./ui";
 
 export default function DepartmentsPanel({
+  role,
   pausedIds,
   onToggleStatus,
   onOpenModule,
   onRequestApproval,
 }: {
+  role: Role;
   pausedIds: number[];
   onToggleStatus: (dept: Department) => void;
   onOpenModule: (module: Area | "Approvals" | "Files" | "Reports") => void;
@@ -157,16 +160,18 @@ export default function DepartmentsPanel({
                   Open {active.moduleLink}
                 </button>
               )}
-              <button
-                type="button"
-                className="btn !min-h-11"
-                onClick={() => {
-                  onRequestApproval(active);
-                  setActive(null);
-                }}
-              >
-                Send request for approval
-              </button>
+              {role !== "Admin" && (
+                <button
+                  type="button"
+                  className="btn !min-h-11"
+                  onClick={() => {
+                    onRequestApproval(active);
+                    setActive(null);
+                  }}
+                >
+                  Send request for approval
+                </button>
+              )}
               <button
                 type="button"
                 className="btn !min-h-11"

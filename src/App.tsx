@@ -1626,6 +1626,7 @@ function Workspace({
               />
             ) : section === "Departments" ? (
               <DepartmentsPanel
+                role={role}
                 pausedIds={pausedDeptIds}
                 onToggleStatus={(dept) => {
                   const isPaused = pausedDeptIds.includes(dept.id);
