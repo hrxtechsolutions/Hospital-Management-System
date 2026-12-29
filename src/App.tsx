@@ -988,12 +988,10 @@ function Workspace({
   const [autoDeletedCount, setAutoDeletedCount] = useState<number>(0);
   const [approvals, setApprovals] = useState<ApprovalItem[]>(seedApprovals);
   const [pausedDeptIds, setPausedDeptIds] = useState<number[]>([]);
-  const [dbConnected, setDbConnected] = useState(false);
 
   async function syncFromNeon() {
     const data = await fetchBootstrap();
     if (!data?.ok) return;
-    setDbConnected(true);
     setApprovals(data.approvals);
     setFiles(data.files);
     setPausedDeptIds(data.departments.filter((d) => d.status === "Paused").map((d) => d.id));
@@ -1182,15 +1180,6 @@ function Workspace({
       {/* Slim Bahmni-style forest-green utility bar */}
       <header className="sticky top-0 z-20 flex h-13 items-center justify-between bg-forest-deep px-3 text-white shadow-sm sm:px-5">
         <div className="flex items-center gap-2">
-          {dbConnected && (
-            <span
-              title="Connected to Neon Postgres Realtime"
-              className="hidden items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-[#e5efe8] sm:inline-flex"
-            >
-              <span className="size-2 rounded-full bg-[#8be0a4]" />
-              Live DB
-            </span>
-          )}
           <button
             type="button"
             onClick={() => selectSection(null)}
@@ -1215,15 +1204,6 @@ function Workspace({
         </div>
 
         <div className="flex items-center gap-2">
-          {dbConnected && (
-            <span
-              title="Connected to Neon Postgres Realtime"
-              className="hidden items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-[#e5efe8] sm:inline-flex"
-            >
-              <span className="size-2 rounded-full bg-[#8be0a4]" />
-              Live DB
-            </span>
-          )}
           <button
             type="button"
             onClick={async () => {
