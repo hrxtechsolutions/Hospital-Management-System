@@ -1,0 +1,311 @@
+import "dotenv/config";
+import express from "express";
+import cors from "cors";
+import crypto from "node:crypto";
+import pg from "pg";
+
+const { Pool } = pg;
+const app = express();
+const PORT = Number(process.env.API_PORT || 3001);
+
+app.use(cors());
+app.use(express.json({ limit: "12mb" }));
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+});
+
+// Simple SSE hub for real-time updates across connected browser tabs
+const sseClients = new Set();
+function broadcast(event, payload = {}) {
+  const data = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const res of sseClients) {
+    try {
+      res.write(data);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+function hashPassword(pw) {
+  return crypto.createHash("sha256").update(`carepoint:${pw}`).digest("hex");
+}
+
+app.get("/api/events", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+  res.write(`event: connected\ndata: {"ok":true}\n\n`);
+  sseClients.add(res);
+  req.on("close", () => sseClients.delete(res));
+});
+
+app.get("/api/health", async (_req, res) => {
+  try {
+    const counts = await pool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM departments) AS departments,
+        (SELECT COUNT(*)::int FROM users) AS users,
+        (SELECT COUNT(*)::int FROM patients) AS patients,
+        (SELECT COUNT(*)::int FROM approvals) AS approvals,
+        (SELECT COUNT(*)::int FROM stored_files) AS files
+    `);
+    res.json({ ok: true, database: "neon-postgres", counts: counts.rows[0] });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Auto-delete expired files (> 180 days) and return live bootstrap payload
+app.get("/api/bootstrap", async (_req, res) => {
+  try {
+    const expired = await pool.query(
+      `DELETE FROM stored_files WHERE expires_at <= CURRENT_DATE RETURNING id, name`,
+    );
+    if (expired.rowCount > 0) {
+      await pool.query(
+        `INSERT INTO activity_logs (role, event) VALUES ($1, $2)`,
+        ["System", `Auto-deleted ${expired.rowCount} expired file(s) older than 6 months`],
+      );
+    }
+
+    const [departments, approvals, files, users, patients, doctors, appointments, billing, activity] =
+      await Promise.all([
+        pool.query(`SELECT id, code, name, category_id, category_name, workflow, records, module_link, status FROM departments ORDER BY id`),
+        pool.query(`SELECT id, title, details, requested_by AS "requestedBy", approver, auto_next_step AS "autoNextStep", status, updated_at AS "updatedAt" FROM approvals ORDER BY created_at DESC`),
+        pool.query(`SELECT id, name, category, size_label AS "sizeLabel", uploaded_by AS "uploadedBy", location, to_char(uploaded_at, 'YYYY-MM-DD') AS "uploadedAt", to_char(expires_at, 'YYYY-MM-DD') AS "expiresAt", (content_base64 IS NOT NULL) AS "hasContent" FROM stored_files ORDER BY uploaded_at DESC`),
+        pool.query(`SELECT id, name, email, role, status FROM users ORDER BY id`),
+        pool.query(`SELECT id, name, email, phone, dob, blood, allergies, conditions, emergency, insurance, address, status FROM patients ORDER BY id`),
+        pool.query(`SELECT id, name, specialty, days, start_time AS "start", end_time AS "end", status FROM doctors ORDER BY id`),
+        pool.query(`SELECT id, name, patient_id AS patient, doctor_id AS doctor, location, visit_date AS date, visit_time AS time, status FROM appointments ORDER BY created_at DESC`),
+        pool.query(`SELECT id, name, kind, patient_id AS patient, total_cents AS total, paid_cents AS paid, amount_cents AS amount, method, bill_ref AS bill, items, record_date AS date, status FROM billing_records ORDER BY created_at DESC`),
+        pool.query(`SELECT id, role, event, to_char(logged_at AT TIME ZONE 'Asia/Kolkata', 'Mon DD, HH24:MI') AS time FROM activity_logs ORDER BY logged_at DESC LIMIT 80`),
+      ]);
+
+    res.json({
+      ok: true,
+      autoDeleted: expired.rows,
+      departments: departments.rows,
+      approvals: approvals.rows,
+      files: files.rows,
+      users: users.rows,
+      patients: patients.rows,
+      doctors: doctors.rows,
+      appointments: appointments.rows,
+      billing: billing.rows,
+      activity: activity.rows,
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Toggle department status (Active / Paused)
+app.patch("/api/departments/:id/status", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { status } = req.body;
+    const result = await pool.query(
+      `UPDATE departments SET status = $1 WHERE id = $2 RETURNING id, code, name, status`,
+      [status, id],
+    );
+    if (!result.rowCount) return res.status(404).json({ ok: false, error: "Department not found" });
+    await pool.query(`INSERT INTO activity_logs (role, event) VALUES ($1, $2)`, [
+      req.body.role || "Admin",
+      `${result.rows[0].code} ${result.rows[0].name} · ${status}`,
+    ]);
+    broadcast("update", { resource: "departments", id });
+    res.json({ ok: true, department: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Approvals CRUD
+app.post("/api/approvals", async (req, res) => {
+  try {
+    const { id, title, details, requestedBy, approver, autoNextStep, updatedAt } = req.body;
+    await pool.query(
+      `INSERT INTO approvals (id, title, details, requested_by, approver, auto_next_step, status, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,'Waiting',$7)`,
+      [id, title, details, requestedBy, approver, autoNextStep, updatedAt],
+    );
+    await pool.query(`INSERT INTO activity_logs (role, event) VALUES ($1, $2)`, [
+      requestedBy,
+      `Requested approval · ${title}`,
+    ]);
+    broadcast("update", { resource: "approvals", id });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.patch("/api/approvals/:id", async (req, res) => {
+  try {
+    const { status, updatedAt, role, title } = req.body;
+    await pool.query(
+      `UPDATE approvals SET status = $1, updated_at = $2 WHERE id = $3`,
+      [status, updatedAt, req.params.id],
+    );
+    await pool.query(`INSERT INTO activity_logs (role, event) VALUES ($1, $2)`, [
+      role || "Admin",
+      `${status} ${req.params.id}${title ? ` · ${title}` : ""}`,
+    ]);
+    broadcast("update", { resource: "approvals", id: req.params.id });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Files upload, download, delete & 6-month cleanup
+app.post("/api/files", async (req, res) => {
+  try {
+    const { id, name, category, sizeLabel, uploadedBy, location, contentBase64, mimeType } = req.body;
+    const inserted = await pool.query(
+      `INSERT INTO stored_files (id, name, category, size_label, uploaded_by, location, uploaded_at, expires_at, content_base64, mime_type)
+       VALUES ($1,$2,$3,$4,$5,$6, CURRENT_DATE, CURRENT_DATE + 180, $7, $8)
+       RETURNING id, name, category, size_label AS "sizeLabel", uploaded_by AS "uploadedBy", location, to_char(uploaded_at, 'YYYY-MM-DD') AS "uploadedAt", to_char(expires_at, 'YYYY-MM-DD') AS "expiresAt"`,
+      [id, name, category, sizeLabel, uploadedBy, location || null, contentBase64 || null, mimeType || null],
+    );
+    await pool.query(`INSERT INTO activity_logs (role, event) VALUES ($1, $2)`, [
+      uploadedBy,
+      `Uploaded file · ${name}`,
+    ]);
+    broadcast("update", { resource: "files", id });
+    res.json({ ok: true, file: inserted.rows[0] });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get("/api/files/:id/download", async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT name, content_base64, mime_type FROM stored_files WHERE id = $1`,
+      [req.params.id],
+    );
+    if (!result.rowCount || !result.rows[0].content_base64) {
+      return res.status(404).json({ ok: false, error: "File content not stored" });
+    }
+    const { name, content_base64, mime_type } = result.rows[0];
+    const buf = Buffer.from(content_base64, "base64");
+    res.setHeader("Content-Type", mime_type || "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename="${name}"`);
+    res.send(buf);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete("/api/files/:id", async (req, res) => {
+  try {
+    const removed = await pool.query(
+      `DELETE FROM stored_files WHERE id = $1 RETURNING name`,
+      [req.params.id],
+    );
+    if (removed.rowCount) {
+      await pool.query(`INSERT INTO activity_logs (role, event) VALUES ($1, $2)`, [
+        req.query.role || "Admin",
+        `Deleted file · ${removed.rows[0].name}`,
+      ]);
+      broadcast("update", { resource: "files", id: req.params.id });
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post("/api/files/cleanup", async (_req, res) => {
+  try {
+    const removed = await pool.query(
+      `DELETE FROM stored_files WHERE expires_at <= CURRENT_DATE RETURNING id, name`,
+    );
+    if (removed.rowCount) {
+      await pool.query(`INSERT INTO activity_logs (role, event) VALUES ($1, $2)`, [
+        "System",
+        `Auto-deleted ${removed.rowCount} expired file(s) (> 6 months)`,
+      ]);
+      broadcast("update", { resource: "files" });
+    }
+    res.json({ ok: true, deleted: removed.rows });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Atomic QR Booking: creates Patient + User Login + Appointment + Bill
+app.post("/api/qr-bookings", async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const b = req.body;
+    const suffix = b.bookingId.slice(-4);
+    const patientId = `PAT-QR-${suffix}`;
+    const userId = `USR-QR-${suffix}`;
+    const billId = `BIL-QR-${suffix}`;
+    await client.query("BEGIN");
+
+    await client.query(
+      `INSERT INTO patients (id, name, email, phone, dob, blood, allergies, emergency, address, status)
+       VALUES ($1,$2,$3,$4,'1995-01-01','Unknown',$5,$3,$6,'Active')`,
+      [patientId, b.patientName, b.loginEmail, b.phone, b.notes || "None reported", b.location],
+    );
+    await client.query(
+      `INSERT INTO users (id, name, email, role, password_hash, status)
+       VALUES ($1,$2,$3,'Patient',$4,'Active')`,
+      [userId, b.patientName, b.loginEmail, hashPassword(b.loginPassword)],
+    );
+    await client.query(
+      `INSERT INTO appointments (id, name, patient_id, doctor_id, location, visit_date, visit_time, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'Confirmed')`,
+      [b.bookingId, b.reason, patientId, b.doctorId, b.location, b.date, b.time],
+    );
+    await client.query(
+      `INSERT INTO billing_records (id, name, kind, patient_id, total_cents, paid_cents, items, record_date, status)
+       VALUES ($1,$2,'Bill',$3,$4,$5,$6,$7,$8)`,
+      [
+        billId,
+        `QR Consultation · ${b.doctorName}`,
+        patientId,
+        b.fee * 100,
+        b.paymentStatus === "Paid" ? b.fee * 100 : 0,
+        `Consultation (${b.reason}) — ${b.fee}`,
+        b.date,
+        b.paymentStatus === "Paid" ? "Paid" : "Pending",
+      ],
+    );
+    await client.query(
+      `INSERT INTO activity_logs (role, event) VALUES ($1, $2)`,
+      ["System", `QR Appointment booked · ${b.bookingId} (${b.patientName}) · Login: ${b.loginEmail}`],
+    );
+
+    await client.query("COMMIT");
+    broadcast("update", { resource: "qr-bookings", id: b.bookingId });
+    res.json({ ok: true, patientId, userId, billId });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    res.status(500).json({ ok: false, error: err.message });
+  } finally {
+    client.release();
+  }
+});
+
+app.post("/api/activity", async (req, res) => {
+  try {
+    const { role, event } = req.body;
+    await pool.query(`INSERT INTO activity_logs (role, event) VALUES ($1, $2)`, [role, event]);
+    broadcast("update", { resource: "activity" });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`CarePoint Neon API running on http://localhost:${PORT}`);
+});
