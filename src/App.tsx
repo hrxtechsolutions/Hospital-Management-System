@@ -1351,24 +1351,20 @@ function Workspace({
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1140px] px-4 py-10 sm:px-6 sm:py-12">
+      <div className="mx-auto max-w-[1140px] px-4 py-5 sm:px-6 sm:py-6">
         {section === null ? (
-          <div className="mx-auto grid max-w-[660px] gap-6">
+          <div className="mx-auto grid max-w-[900px] gap-4">
             {/* Calm personalized header */}
-            <div className="grid justify-items-center gap-2 text-center">
-              <p className="inline-flex items-center gap-2 rounded-full border border-[#c9d8c8] bg-primary-soft px-3.5 py-1 text-xs font-semibold text-primary">
-                <Icon name="building" size={14} />
+            <div className="grid justify-items-center gap-1.5 text-center">
+              <p className="inline-flex items-center gap-2 rounded-full border border-[#c9d8c8] bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+                <Icon name="building" size={13} />
                 {location}
                 <span className="text-muted/70">·</span>
                 <span className="font-medium text-muted">{locationDescription(location)}</span>
               </p>
-              <h1 className="mt-1 text-[clamp(1.6rem,2.6vw,2rem)] font-bold tracking-[-0.03em] text-ink">
+              <h1 className="text-[clamp(1.35rem,2.2vw,1.7rem)] font-bold tracking-[-0.03em] text-ink">
                 {patient ? `Welcome, ${db.Patients[0].name}` : `Welcome, ${person.split(" ")[0]}`}
               </h1>
-              <p className="text-sm text-muted">
-                Choose a tile below to view or update records for{" "}
-                <strong className="font-semibold text-ink">{location}</strong>.
-              </p>
             </div>
 
             {/* Quick attention pills (tap to jump straight in) */}
@@ -1442,36 +1438,36 @@ function Workspace({
                 );
               }
               return (
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                   {filteredTabs.map((tab) => (
-                      <button
-                        key={tab}
-                        type="button"
-                        onClick={() => selectSection(tab)}
-                        className="group flex aspect-[1.08/1] flex-col items-center justify-center gap-3.5 rounded-[20px] border border-line bg-white p-5 text-center shadow-[0_3px_12px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-1 hover:border-primary/50 hover:shadow-[0_14px_28px_rgba(40,107,74,0.11)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => selectSection(tab)}
+                      className="group flex min-h-[104px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-line bg-white px-3 py-4 text-center shadow-[0_2px_8px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_10px_20px_rgba(40,107,74,0.1)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    >
+                      <span
+                        className={`grid size-10 place-items-center rounded-xl transition-all duration-150 group-hover:scale-105 ${tileIconTint(tab)}`}
                       >
-                        <span
-                          className={`grid size-14 place-items-center rounded-2xl transition-all duration-150 group-hover:scale-105 ${tileIconTint(tab)}`}
-                        >
-                          <Icon
-                            name={
-                              tab === "QR Booking"
-                                ? "calendar"
-                                : tab === "Approvals"
-                                  ? "shield"
-                                  : tab === "Departments"
-                                    ? "building"
-                                    : tab === "Files"
-                                      ? "file"
-                                      : pageIcon(tab)
-                            }
-                            size={28}
-                          />
-                        </span>
-                        <strong className="text-[15px] font-semibold leading-tight tracking-[-0.015em] text-ink">
-                          {label(tab)}
-                        </strong>
-                      </button>
+                        <Icon
+                          name={
+                            tab === "QR Booking"
+                              ? "calendar"
+                              : tab === "Approvals"
+                                ? "shield"
+                                : tab === "Departments"
+                                  ? "building"
+                                  : tab === "Files"
+                                    ? "file"
+                                    : pageIcon(tab)
+                          }
+                          size={20}
+                        />
+                      </span>
+                      <strong className="text-[13px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+                        {label(tab)}
+                      </strong>
+                    </button>
                   ))}
                 </div>
               );
