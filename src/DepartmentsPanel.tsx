@@ -104,7 +104,7 @@ export default function DepartmentsPanel({
                   : "border border-line bg-white text-muted hover:bg-primary-soft hover:text-primary"
               }`}
             >
-              {cat.id}. {cat.name.split(" ")[0]} ({count})
+              {cat.id}. {cat.name.split(" ")[0].replace(/,$/, "")} ({count})
             </button>
           );
         })}
