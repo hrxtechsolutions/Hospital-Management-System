@@ -969,8 +969,9 @@ function Workspace({
     : allowedAreas[0];
 
   const [section, setSection] = useState<
-    Area | "Approvals" | "Departments" | "QR Booking" | "Files" | "Reports" | "Activity" | null
+    Area | "Approvals" | "Departments" | "Operations" | "QR Booking" | "Files" | "Reports" | "Activity" | null
   >(null);
+  const [activeDesk, setActiveDesk] = useState<DeskName | null>(null);
   const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">(
     notificationPermission,
   );
@@ -1016,6 +1017,7 @@ function Workspace({
     !section ||
     section === "Approvals" ||
     section === "Departments" ||
+    section === "Operations" ||
     section === "QR Booking" ||
     section === "Files" ||
     section === "Reports" ||
@@ -1090,28 +1092,41 @@ function Workspace({
     .join("");
 
   const label = (
-    item: Area | "Approvals" | "Departments" | "QR Booking" | "Files" | "Reports" | "Activity",
+    item:
+      | Area
+      | "Approvals"
+      | "Departments"
+      | "Operations"
+      | "QR Booking"
+      | "Files"
+      | "Reports"
+      | "Activity",
   ) =>
     patient
       ? (patientLabels[item as Area] ?? item)
-      : item === "Lab"
-        ? "Laboratory"
-        : item === "Users"
-          ? "Staff & Logins"
-          : item === "Activity"
-            ? "History"
-            : item;
+      : item === "Operations"
+        ? "Operations & OT"
+        : item === "Lab"
+          ? "Laboratory"
+          : item === "Users"
+            ? "Staff & Logins"
+            : item === "Activity"
+              ? "History"
+              : item;
 
   const canSeeReports = role === "Admin" || role === "Cashier";
   const canSeeActivity = role === "Admin";
   const canSeeFiles = !patient;
   const canSeeApprovals = !patient;
   const canSeeDepartments = !patient;
+  const allowedDesks = deskNames.filter((n) => canOpen(role, n));
+  const canSeeOperations = !patient && allowedDesks.length > 0;
   const canSeeQrBooking = ["Patient", "Reception", "Doctor"].includes(role);
   const tabs: (
     | Area
     | "Approvals"
     | "Departments"
+    | "Operations"
     | "QR Booking"
     | "Files"
     | "Reports"
@@ -1120,6 +1135,7 @@ function Workspace({
     ...(canSeeQrBooking ? (["QR Booking"] as const) : []),
     ...(canSeeApprovals ? (["Approvals"] as const) : []),
     ...(canSeeDepartments ? (["Departments"] as const) : []),
+    ...(canSeeOperations ? (["Operations"] as const) : []),
     ...allowedAreas,
     ...(canSeeFiles ? (["Files"] as const) : []),
     ...(canSeeReports ? (["Reports"] as const) : []),
@@ -1143,17 +1159,18 @@ function Workspace({
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Press Escape while inside a module to go straight back to the tile grid
+  // Press Escape while inside a module to go straight back
   useEffect(() => {
     if (!section) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !detail && !form && !document.querySelector("dialog[open]")) {
-        selectSection(null);
+        if (section === "Operations" && activeDesk) setActiveDesk(null);
+        else selectSection(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [section, detail, form]);
+  }, [section, activeDesk, detail, form]);
 
   function notify(title: string, body: string) {
     setToast(body);
@@ -1161,10 +1178,20 @@ function Workspace({
   }
 
   function selectSection(
-    next: Area | "Approvals" | "Departments" | "QR Booking" | "Files" | "Reports" | "Activity" | null,
+    next:
+      | Area
+      | "Approvals"
+      | "Departments"
+      | "Operations"
+      | "QR Booking"
+      | "Files"
+      | "Reports"
+      | "Activity"
+      | null,
     keepDept?: string,
   ) {
     setSection(next);
+    setActiveDesk(null);
     setView(next === "Admissions" ? "Board" : "List");
     setSegment("");
     setFilter("");
@@ -1451,7 +1478,14 @@ function Workspace({
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => selectSection(null)}
+                  onClick={() => {
+                    if (section === "Operations" && activeDesk) {
+                      setActiveDesk(null);
+                      setQuery("");
+                    } else {
+                      selectSection(null);
+                    }
+                  }}
                   className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink shadow-[0_1px_3px_rgba(37,42,38,0.04)] transition-colors hover:border-primary hover:bg-primary-soft hover:text-primary"
                 >
                   <span className="inline-flex rotate-180">
@@ -1463,22 +1497,26 @@ function Workspace({
                   <span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary">
                     <Icon
                       name={
-                        section === "QR Booking"
-                          ? "calendar"
-                          : section === "Approvals"
-                            ? "shield"
-                            : section === "Departments"
-                              ? "building"
-                              : section === "Files"
-                                ? "file"
-                                : pageIcon(section)
+                        section === "Operations"
+                          ? activeDesk
+                            ? deskIcons[activeDesk]
+                            : "building"
+                          : section === "QR Booking"
+                            ? "calendar"
+                            : section === "Approvals"
+                              ? "shield"
+                              : section === "Departments"
+                                ? "building"
+                                : section === "Files"
+                                  ? "file"
+                                  : pageIcon(section)
                       }
                       size={19}
                     />
                   </span>
                   <div>
                     <h1 className="!text-lg font-bold leading-tight tracking-[-0.02em]">
-                      {label(section)}
+                      {section === "Operations" && activeDesk ? activeDesk : label(section)}
                     </h1>
                     <p className="text-xs text-muted">{locationDescription(location)}</p>
                   </div>
@@ -1686,6 +1724,68 @@ function Workspace({
                   notify("Approval request sent", `Sent ${dept.name} request to Approvals.`);
                 }}
               />
+            ) : section === "Operations" ? (
+              activeDesk ? (
+                <div className="p-4 sm:p-6">
+                  <input
+                    className={`${inputClass} mb-4 max-w-xs`}
+                    type="search"
+                    placeholder={`Search ${activeDesk.toLowerCase()}…`}
+                    aria-label="Search records"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  <Desk
+                    key={activeDesk}
+                    query={query}
+                    exportRows={download}
+                    role={role}
+                    name={activeDesk}
+                    db={db}
+                    ops={ops}
+                    onSave={(next, records, event) => {
+                      setOps(records);
+                      onChange(next, event);
+                      notify("Updated", event);
+                      setQuery("");
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="grid gap-4 p-4 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#c9d8c8] bg-primary-soft p-4">
+                    <div>
+                      <p className="text-sm font-semibold text-primary">
+                        Operational desks &amp; specialty workflows
+                      </p>
+                      <p className="text-xs text-muted">
+                        Open Operating rooms (OT), Emergency, Radiology, Blood bank, Visit queue,
+                        Ambulance, Procurement, and more.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                    {allowedDesks.map((deskName) => (
+                      <button
+                        key={deskName}
+                        type="button"
+                        onClick={() => {
+                          setActiveDesk(deskName);
+                          setQuery("");
+                        }}
+                        className="group flex min-h-[104px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-line bg-white px-3 py-4 text-center shadow-[0_2px_8px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary-soft/45 hover:shadow-[0_10px_20px_rgba(40,107,74,0.1)]"
+                      >
+                        <span className="grid size-11 place-items-center rounded-xl bg-primary-soft text-primary transition-colors group-hover:bg-primary group-hover:text-white">
+                          <Icon name={deskIcons[deskName]} size={21} />
+                        </span>
+                        <strong className="text-[13px] font-semibold leading-tight text-ink">
+                          {deskName === "Operating rooms" ? "Operating rooms (OT)" : deskName}
+                        </strong>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
             ) : section === "Files" ? (
               <FilesPanel
                 files={scopedFiles}

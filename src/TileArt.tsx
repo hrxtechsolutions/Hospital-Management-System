@@ -15,6 +15,7 @@ type ArtKey =
   | "Billing"
   | "Files"
   | "Reports"
+  | "Operations"
   | "Users"
   | "Activity";
 
@@ -179,6 +180,16 @@ const art: Record<ArtKey, { bg: string; svg: ReactNode }> = {
         <rect x="15" y="26" width="5" height="8" rx="1.2" fill="#e8f0e7" stroke="#286b4a" strokeWidth="1.2" />
         <rect x="22" y="20" width="5" height="14" rx="1.2" fill="#b76e4e" />
         <rect x="29" y="15" width="5" height="19" rx="1.2" fill="#286b4a" />
+      </>
+    ),
+  },
+  Operations: {
+    bg: "#f7ece7",
+    svg: (
+      <>
+        <rect x="9" y="13" width="30" height="24" rx="4.5" fill="#fff" stroke="#286b4a" strokeWidth="1.6" />
+        <path d="M18 13V9a2 2 0 012-2h8a2 2 0 012 2v4" stroke="#b76e4e" strokeWidth="1.8" fill="none" />
+        <path d="M24 19v12M18 25h12" stroke="#b76e4e" strokeWidth="2.4" strokeLinecap="round" />
       </>
     ),
   },
