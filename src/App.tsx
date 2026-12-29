@@ -3,6 +3,7 @@ import FilesPanel from "./FilesPanel";
 import ApprovalsPanel from "./ApprovalsPanel";
 import DepartmentsPanel from "./DepartmentsPanel";
 import QrBookingPanel from "./QrBookingPanel";
+import TileArt from "./TileArt";
 import {
   notificationPermission,
   requestNotificationPermission,
@@ -1101,18 +1102,6 @@ function Workspace({
             ? "History"
             : item;
 
-  function tileIconTint(
-    item: Area | "Approvals" | "Departments" | "QR Booking" | "Files" | "Reports" | "Activity",
-  ): string {
-    if (item === "QR Booking" || item === "Billing" || item === "Reports") {
-      return "bg-[#f7ece7] text-[#a65536] group-hover:bg-[#b76e4e] group-hover:text-white";
-    }
-    if (item === "Approvals" || item === "Files" || item === "Activity") {
-      return "bg-[#f5ebd9] text-[#8c5a18] group-hover:bg-[#a45d19] group-hover:text-white";
-    }
-    return "bg-primary-soft text-primary group-hover:bg-primary group-hover:text-white";
-  }
-
   const canSeeReports = role === "Admin" || role === "Cashier";
   const canSeeActivity = role === "Admin";
   const canSeeFiles = !patient;
@@ -1444,26 +1433,9 @@ function Workspace({
                       key={tab}
                       type="button"
                       onClick={() => selectSection(tab)}
-                      className="group flex min-h-[104px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-line bg-white px-3 py-4 text-center shadow-[0_2px_8px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_10px_20px_rgba(40,107,74,0.1)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                      className="group flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-2xl border border-line bg-white px-3 py-3.5 text-center shadow-[0_2px_10px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_12px_24px_rgba(40,107,74,0.11)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                     >
-                      <span
-                        className={`grid size-10 place-items-center rounded-xl transition-all duration-150 group-hover:scale-105 ${tileIconTint(tab)}`}
-                      >
-                        <Icon
-                          name={
-                            tab === "QR Booking"
-                              ? "calendar"
-                              : tab === "Approvals"
-                                ? "shield"
-                                : tab === "Departments"
-                                  ? "building"
-                                  : tab === "Files"
-                                    ? "file"
-                                    : pageIcon(tab)
-                          }
-                          size={20}
-                        />
-                      </span>
+                      <TileArt name={tab} />
                       <strong className="text-[13px] font-semibold leading-tight tracking-[-0.01em] text-ink">
                         {label(tab)}
                       </strong>
