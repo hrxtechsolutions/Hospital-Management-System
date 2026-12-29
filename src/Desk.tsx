@@ -213,7 +213,7 @@ export default function Desk({
               })
             )}
             {error && (
-              <p className="text-sm text-red-700" role="alert">
+              <p className="text-sm text-[#8f2d14]" role="alert">
                 {error}
               </p>
             )}

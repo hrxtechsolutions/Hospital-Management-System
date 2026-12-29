@@ -114,7 +114,7 @@ export function Dialog({
         )
           onClose();
       }}
-      className="m-auto max-h-[90dvh] w-[min(94vw,500px)] overflow-y-auto rounded-2xl border border-line bg-white p-6 text-ink shadow-2xl backdrop:bg-[#101f35]/55 sm:p-7"
+      className="m-auto max-h-[90dvh] w-[min(94vw,500px)] overflow-y-auto rounded-2xl border border-line bg-white p-6 text-ink shadow-2xl backdrop:bg-[#12201b]/55 sm:p-7"
     >
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 id="dialog-title" className="text-xl font-semibold tracking-tight">
@@ -146,10 +146,10 @@ export function Badge({ value }: { value: string }) {
     "Requested",
     "Assigned",
   ].includes(value)
-    ? "bg-amber-50 text-[#92400e]"
+    ? "bg-[#fbf1e2] text-[#7a4b10]"
     : ["Cancelled", "Locked", "Expired", "Out of stock", "No-show"].includes(value)
-      ? "bg-red-50 text-[#B91C1C]"
-      : "bg-[#e8f5ed] text-[#166534]";
+      ? "bg-[#fbeae6] text-[#8f2d14]"
+      : "bg-[#e3efe8] text-[#174a38]";
   return (
     <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${color}`}>
       {value}

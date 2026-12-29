@@ -90,7 +90,7 @@ export default function WorkflowForm({
           <Booking db={db} visit={row} portal={role === "Patient"} />
         )}
         {registration && (
-          <p className="rounded-lg bg-blue-50 p-3 font-medium text-primary">
+          <p className="rounded-lg bg-primary-soft p-3 font-medium text-primary">
             {step === 0 ? "1 of 2 · Patient details" : "2 of 2 · Contacts & medical history"}
           </p>
         )}
@@ -157,14 +157,14 @@ export default function WorkflowForm({
           </button>
         )}
         {noOptions && (
-          <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          <p role="status" className="rounded-lg bg-[#fbf1e2] p-3 text-sm text-[#7a4b10]">
             {noOptions.key === "bed"
               ? "No free beds. Discharge a patient before assigning a bed."
               : "All registered patients are already admitted."}
           </p>
         )}
         {error && (
-          <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-[#B91C1C]">
+          <p role="alert" className="rounded-lg bg-[#fbeae6] p-3 text-sm text-[#8f2d14]">
             {error}
           </p>
         )}

@@ -1,4 +1,33 @@
 import Analytics from "./Analytics";
+import FilesPanel from "./FilesPanel";
+import ApprovalsPanel from "./ApprovalsPanel";
+import DepartmentsPanel from "./DepartmentsPanel";
+import QrBookingPanel from "./QrBookingPanel";
+import {
+  notificationPermission,
+  requestNotificationPermission,
+  sendWebNotification,
+} from "./notifications";
+import {
+  cleanupFilesApi,
+  createApprovalApi,
+  createQrBookingApi,
+  deleteFileApi,
+  fetchBootstrap,
+  logActivityApi,
+  subscribeEvents,
+  toggleDeptStatusApi,
+  updateApprovalApi,
+  uploadFileApi,
+} from "./api";
+import { seedApprovals, type ApprovalItem } from "./approvals";
+import { pruneExpiredFiles, seedFiles, type StoredFile } from "./retention";
+import {
+  locationDescription,
+  scopeApprovalsByLocation,
+  scopeFilesByLocation,
+  scopeRowsByLocation,
+} from "./location-scope";
 import { lazy, Suspense } from "react";
 const Desk = lazy(() => import("./Desk"));
 const Calendar = lazy(() => import("./Views").then((m) => ({ default: m.Calendar })));
@@ -36,7 +65,8 @@ import {
 import { actions, mainAction, rowActions, success } from "./hospital-forms";
 
 import { Icon, Dialog, Badge, type IconName } from "./ui";
-const Login = lazy(() => import("./Login"));
+import Login, { locationsByRole, type LocationName } from "./Login";
+const Landing = lazy(() => import("./Landing"));
 const primary = "btn action";
 type Activity = { role: Role; event: string; time: string };
 type Page = DeskName | "Settings" | "Activity" | "Overview" | Area | "Reports";
@@ -198,8 +228,8 @@ const patientLabels: Partial<Record<Page, string>> = {
 const secondary =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-canvas";
 const inputClass =
-  "min-h-11 w-full rounded-lg border border-[#dce3eb] bg-white px-3 py-2 text-sm text-ink";
-const panel = "rounded-xl border border-line bg-white shadow-[0_1px_2px_#14294108]";
+  "min-h-11 w-full rounded-lg border border-[#d5cfc4] bg-white px-3 py-2 text-sm text-ink";
+const panel = "rounded-xl border border-line bg-white shadow-[0_1px_2px_rgba(24,28,26,0.04)]";
 
 function describe(db: Store, area: Area, row: Entry): [string, string][] {
   const d = row.data;
@@ -386,7 +416,7 @@ function RecordTable({
           return (
             <tr
               key={row.id}
-              className="group relative grid cursor-pointer grid-cols-[1fr_auto] gap-x-2 gap-y-1 border-t border-line p-4 hover:bg-sky-50/45 md:table-row"
+              className="group relative grid cursor-pointer grid-cols-[1fr_auto] gap-x-2 gap-y-1 border-t border-line p-4 hover:bg-primary-soft/55 md:table-row"
               onClick={() => onOpen(row.id)}
             >
               <td className="min-w-0 wrap-anywhere md:p-4">
@@ -400,7 +430,7 @@ function RecordTable({
                 >
                   {identity && (
                     <span
-                      className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${["bg-sky-100 text-sky-800", "bg-teal-100 text-teal-800", "bg-indigo-100 text-indigo-800"][index % 3]}`}
+                      className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${["bg-[#dfeae5] text-[#1b4d3e]", "bg-[#f9ece6] text-[#8a3c20]", "bg-[#f5ebd9] text-[#7a4b10]"][index % 3]}`}
                     >
                       {initials}
                     </span>
@@ -422,7 +452,7 @@ function RecordTable({
               <td className="col-start-2 row-start-1 md:p-3">
                 <div className="flex items-center justify-between gap-1">
                   <Badge value={area === "Pharmacy" ? pharmacyStatus(row) : row.data.status} />
-                  <span className="text-slate-400 group-hover:text-primary">
+                  <span className="text-[#8a938e] group-hover:text-primary">
                     <Icon name="chevron" size={16} />
                   </span>
                 </div>
@@ -595,7 +625,7 @@ function Reports({ db, stats }: { db: Store; stats: ReturnType<typeof summary> }
                   <span>{method}</span>
                   <strong>{money(total)}</strong>
                 </div>
-                <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[#edf2f7]">
+                <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[#e9e4db]">
                   <div
                     className="h-full rounded-full bg-primary"
                     style={{
@@ -628,7 +658,7 @@ function Reports({ db, stats }: { db: Store; stats: ReturnType<typeof summary> }
                       {occupied} of {beds.length}
                     </strong>
                   </div>
-                  <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[#edf2f7]">
+                  <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[#e9e4db]">
                     <div
                       className="h-full rounded-full bg-secondary"
                       style={{ width: `${(100 * occupied) / beds.length}%` }}
@@ -743,7 +773,7 @@ function RecordDetails({
             ))}
           </div>
           {historyTab === "Nursing" && (
-            <div className="mb-4 rounded-lg bg-sky-50 p-3">
+            <div className="mb-4 rounded-lg bg-primary-soft p-3">
               <strong>Pulse trend · bpm</strong>
               <div className="mt-2 flex h-24 items-end gap-2">
                 {history
@@ -752,7 +782,7 @@ function RecordDetails({
                   .reverse()
                   .map((h) => (
                     <span
-                      className="flex-1 rounded-t bg-sky-700 pt-1 text-center text-xs text-white"
+                      className="flex-1 rounded-t bg-primary pt-1 text-center text-xs text-white"
                       style={{ height: Math.min(100, +h.record.data.pulse) + "%" }}
                       key={h.id}
                     >
@@ -871,10 +901,10 @@ function RecordDetails({
 type Restrictions = Partial<Record<Role, DeskName[]>>;
 function Workspace({
   account,
+  location,
+  setLocation,
   ops,
   setOps,
-  denied,
-  setDenied,
   role,
   db,
   onChange,
@@ -884,6 +914,8 @@ function Workspace({
   denied: Restrictions;
   setDenied: (d: Restrictions) => void;
   account: string;
+  location: LocationName;
+  setLocation: (next: LocationName) => void;
   ops: Operations;
   setOps: (next: Operations) => void;
   activity: Activity[];
@@ -892,54 +924,117 @@ function Workspace({
   onChange: (db: Store, event: string) => void;
   onExit: () => void;
 }) {
-  const [page, setPage] = useState<Page>("Overview");
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [tileQuery, setTileQuery] = useState("");
+  const patient = role === "Patient";
+  const coreAreas: Area[] = [
+    "Appointments",
+    "Patients",
+    "Doctors",
+    "Consultations",
+    "Nursing",
+    "Lab",
+    "Pharmacy",
+    "Admissions",
+    "Billing",
+    "Users",
+  ];
+  const allowedAreas = coreAreas.filter((a) => role === "Admin" || roles[a].includes(role));
+  const defaultArea: Area = allowedAreas.includes(
+    (
+      {
+        Admin: "Appointments",
+        Doctor: "Appointments",
+        Reception: "Appointments",
+        Nurse: "Nursing",
+        Lab: "Lab",
+        Pharmacy: "Pharmacy",
+        Cashier: "Billing",
+        Patient: "Appointments",
+      } as const
+    )[role],
+  )
+    ? (
+        {
+          Admin: "Appointments",
+          Doctor: "Appointments",
+          Reception: "Appointments",
+          Nurse: "Nursing",
+          Lab: "Lab",
+          Pharmacy: "Pharmacy",
+          Cashier: "Billing",
+          Patient: "Appointments",
+        } as const
+      )[role]
+    : allowedAreas[0];
+
+  const [section, setSection] = useState<
+    Area | "Approvals" | "Departments" | "QR Booking" | "Files" | "Reports" | "Activity" | null
+  >(null);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">(
+    notificationPermission,
+  );
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   const [segment, setSegment] = useState("");
-  const [navOpen, setNavOpen] = useState(false);
+  const [view, setView] = useState<"List" | "Calendar" | "Board">("List");
   const [detail, setDetail] = useState<string | null>(null);
   const [form, setForm] = useState<{ action: Action; row?: Entry } | null>(null);
   const [toast, setToast] = useState("");
-  const patient = role === "Patient";
-  const permitted = (item: Page) =>
-    item === "Overview" ||
-    item === "Settings" ||
-    (isDesk(item)
-      ? canOpen(role, item) && !denied[role]?.includes(item) && !hidden.includes(item)
-      : role === "Admin" || (item !== "Activity" && roles[item].includes(role)));
-  const label = (item: Page) =>
-    patient
-      ? (patientLabels[item] ?? item)
-      : item === "Overview"
-        ? "Dashboard"
-        : item === "Activity"
-          ? "Activity log"
-          : item === "Lab"
-            ? "Laboratory"
-            : item;
+  const [days, setDays] = useState(30);
+  const [files, setFiles] = useState<(StoredFile & { hasContent?: boolean })[]>(
+    () => pruneExpiredFiles(seedFiles()).active,
+  );
+  const [autoDeletedCount, setAutoDeletedCount] = useState<number>(0);
+  const [approvals, setApprovals] = useState<ApprovalItem[]>(seedApprovals);
+  const [pausedDeptIds, setPausedDeptIds] = useState<number[]>([]);
+  const [dbConnected, setDbConnected] = useState(false);
+
+  async function syncFromNeon() {
+    const data = await fetchBootstrap();
+    if (!data?.ok) return;
+    setDbConnected(true);
+    setApprovals(data.approvals);
+    setFiles(data.files);
+    setPausedDeptIds(data.departments.filter((d) => d.status === "Paused").map((d) => d.id));
+    if (data.autoDeleted.length > 0) {
+      setAutoDeletedCount((c) => c + data.autoDeleted.length);
+      notify(
+        "6-month auto-delete completed",
+        `Removed ${data.autoDeleted.length} expired file(s) from Neon Postgres.`,
+      );
+    }
+  }
+
+  useEffect(() => {
+    void syncFromNeon();
+    return subscribeEvents(() => {
+      void syncFromNeon();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const area: Area | undefined =
-    page === "Overview"
-      ? (
-          {
-            Admin: "Appointments",
-            Doctor: "Appointments",
-            Reception: "Appointments",
-            Nurse: "Nursing",
-            Lab: "Lab",
-            Pharmacy: "Pharmacy",
-            Cashier: "Billing",
-            Patient: "Appointments",
-          } as const
-        )[role]
-      : isDesk(page) || page === "Reports" || page === "Settings" || page === "Activity"
-        ? undefined
-        : page;
-  const [hidden, setHidden] = useState<DeskName[]>([]);
+    !section ||
+    section === "Approvals" ||
+    section === "Departments" ||
+    section === "QR Booking" ||
+    section === "Files" ||
+    section === "Reports" ||
+    section === "Activity"
+      ? undefined
+      : section;
+  const scopedApprovals = scopeApprovalsByLocation(approvals, location);
+  const scopedFiles = scopeFilesByLocation(files, location);
   const kinds = area ? segments[area] : undefined;
   const currentKind = segment || kinds?.[0];
-  const action = page !== "Overview" && area ? mainAction[area] : undefined;
+  const action = area ? mainAction[area] : undefined;
   const rows = area
-    ? visibleRows(db, area, role).filter((row) => !currentKind || row.data.kind === currentKind)
+    ? scopeRowsByLocation(
+        area,
+        visibleRows(db, area, role).filter((row) => !currentKind || row.data.kind === currentKind),
+        location,
+      )
     : [];
   const statusFor = (row: Entry) => (area === "Pharmacy" ? pharmacyStatus(row) : row.data.status);
   const statuses = [...new Set(rows.map(statusFor))];
@@ -952,656 +1047,669 @@ function Workspace({
     );
   const filtered = ordered.filter(
     (row) =>
-      (page !== "Overview" || area !== "Appointments" || row.data.status === "Confirmed") &&
       (!filter || statusFor(row) === filter) &&
       (!query.trim() ||
-        [row.id, row.name, statusFor(row), ...describe(db, area!, row).map(([, value]) => value)]
+        [row.id, row.name, statusFor(row), ...describe(db, area!, row).map(([, v]) => v)]
           .join(" ")
           .toLowerCase()
           .includes(query.trim().toLowerCase())),
   );
   const detailRow = rows.find((row) => row.id === detail);
-  const [days, period] = useState(30);
   const since = dateAt(1 - days);
   const stats = summary({ ...db, Billing: db.Billing.filter((row) => row.data.date >= since) });
-  const expiryAlerts =
-    page === "Pharmacy"
-      ? db.Pharmacy.filter(
-          (row) =>
-            row.data.kind === "Stock" && ["Expiring", "Expired"].includes(pharmacyStatus(row)),
-        ).length
-      : 0;
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 4500);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
-  function select(next: Page) {
-    if (!permitted(next)) return;
-    window.scrollTo(0, 0);
-    if (navGroups[1].items.filter(permitted).slice(6).includes(next)) extend(true);
-    fold(folded.filter((group) => !navGroups.find((g) => g.label === group)?.items.includes(next)));
-    setView(next === "Admissions" ? "Board" : "List");
-    setIndex(0);
-    setSort("Default");
-    setPage(next);
-    setFilter("");
-    setSegment("");
-    setQuery("");
-    setNavOpen(false);
-    setDetail(null);
-  }
-  function download(filename: string, report: string[][]) {
-    downloadCsv(filename, report);
-    setToast("CSV downloaded.");
-  }
-  function exportReports() {
-    const beds = db.Admissions.filter((row) => row.data.kind === "Bed");
-    download("carepoint-operational-report.csv", [
-      ["Metric", "Value"],
-      ["Period starts", since],
-      ["Period ends", dateAt()],
-      ...["Cash", "Card", "UPI"].map((method) => [
-        method,
-        (
-          stats.payments
-            .filter((r) => r.data.method === method)
-            .reduce((t, r) => t + Number(r.data.amount), 0) / 100
-        ).toFixed(2),
-      ]),
-      ["Collected revenue (INR)", (stats.revenue / 100).toFixed(2)],
-      ["Outstanding balance (INR)", (stats.outstanding / 100).toFixed(2)],
-      ["Occupied beds", String(stats.occupied)],
-      ["Available beds", String(stats.vacant)],
-      [],
-      ["Bed", "Ward", "Status"],
-      ...beds.map((row) => [row.name, row.data.ward, row.data.status]),
-    ]);
-  }
-  const [collapsed, collapse] = useState(false),
-    [folded, fold] = useState<string[]>([]);
-  const [overlay, show] = useState<"search" | "alerts" | "profile" | "card" | null>(null);
-  const [term, search] = useState(""),
-    [read, markRead] = useState<string[]>([]);
-  const [view, setView] = useState("List"),
-    [sort, setSort] = useState("Default"),
-    [index, setIndex] = useState(0);
-  const [compact, setCompact] = useState(false);
-  const [extended, extend] = useState(false);
-
   const person = patient
     ? db.Patients[0].name
     : (db.Users.find((u) => u.data.email === account)?.name ?? role);
   const initials = person
     .split(" ")
     .slice(0, 2)
-    .map((word) => word[0])
+    .map((w) => w[0])
     .join("");
-  const navigation = navGroups.flatMap((g) => g.items).filter(permitted);
-  const alerts: { to: Page; message: string }[] = [];
-  function note(to: Page, count: number, message: string) {
-    if (permitted(to) && count) alerts.push({ to, message: `${count} ${message}` });
-  }
-  note(
-    "Appointments",
-    visibleRows(db, "Appointments", role).filter(
-      (r) => r.data.status === "Confirmed" && r.data.date >= dateAt(),
-    ).length,
-    "confirmed visits",
-  );
-  note(
-    "Lab",
-    visibleRows(db, "Lab", role).filter(
-      (r) => r.data.status === (patient ? "Published" : "Pending"),
-    ).length,
-    patient ? "published lab reports" : "tests awaiting results",
-  );
-  note(
-    "Pharmacy",
-    db.Pharmacy.filter((r) =>
-      ["Expired", "Expiring", "Low stock", "Out of stock"].includes(pharmacyStatus(r)),
-    ).length,
-    "inventory alerts",
-  );
-  note(
-    "Billing",
-    visibleRows(db, "Billing", role).filter((r) => r.data.kind === "Bill" && due(r) > 0).length,
-    "open invoices",
-  );
-  for (const name of deskNames)
-    note(
-      name,
-      ops[name].filter((row) => row.data.status !== desks[name].states.at(-1)).length,
-      `active · ${name}`,
-    );
-  useEffect(() => {
-    const shortcut = (e: KeyboardEvent) => {
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        e.key.toLowerCase() === "k" &&
-        !document.querySelector("dialog[open]")
-      ) {
-        e.preventDefault();
-        show("search");
-        search("");
-      }
-    };
-    document.addEventListener("keydown", shortcut);
-    return () => document.removeEventListener("keydown", shortcut);
-  }, []);
-  const pageSize = compact ? 20 : 10;
-  if (sort !== "Default")
-    filtered.sort((a, b) =>
-      sort === "Name"
-        ? a.name.localeCompare(b.name)
-        : sort === "Status"
-          ? statusFor(a).localeCompare(statusFor(b))
-          : (b.data.date || "").localeCompare(a.data.date || ""),
-    );
-  const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1),
-    offset = Math.min(index, lastPage) * pageSize;
-  const go = (destination: Page) => {
-    select(destination);
-    show(null);
+
+  const label = (
+    item: Area | "Approvals" | "Departments" | "QR Booking" | "Files" | "Reports" | "Activity",
+  ) =>
+    patient
+      ? (patientLabels[item as Area] ?? item)
+      : item === "Lab"
+        ? "Laboratory"
+        : item === "Activity"
+          ? "Activity"
+          : item;
+
+  const canSeeReports = role === "Admin" || role === "Cashier";
+  const canSeeActivity = role === "Admin";
+  const canSeeFiles = !patient;
+  const canSeeApprovals = !patient;
+  const canSeeDepartments = !patient;
+  const canSeeQrBooking = ["Patient", "Reception", "Doctor", "Admin"].includes(role);
+  const tabs: (
+    | Area
+    | "Approvals"
+    | "Departments"
+    | "QR Booking"
+    | "Files"
+    | "Reports"
+    | "Activity"
+  )[] = [
+    ...(canSeeQrBooking ? (["QR Booking"] as const) : []),
+    ...(canSeeApprovals ? (["Approvals"] as const) : []),
+    ...(canSeeDepartments ? (["Departments"] as const) : []),
+    ...allowedAreas,
+    ...(canSeeFiles ? (["Files"] as const) : []),
+    ...(canSeeReports ? (["Reports"] as const) : []),
+    ...(canSeeActivity ? (["Activity"] as const) : []),
+  ];
+
+  const shortcuts: Record<Role, Action[]> = {
+    Admin: ["patient", "appointment", "bill"],
+    Reception: ["patient", "appointment"],
+    Doctor: ["consultation", "labOrder"],
+    Nurse: ["vitals", "admit"],
+    Pharmacy: ["stock"],
+    Lab: ["labOrder"],
+    Cashier: ["bill"],
+    Patient: ["appointment"],
   };
-  function navigationList(small: boolean) {
-    const narrow = collapsed && !small;
-    return navGroups.map((group) => {
-      const all = group.items.filter(permitted);
-      if (!all.length) return null;
-      const more = group.label === "Clinical care" && all.length > 6;
-      const items = more && !extended ? all.slice(0, 6) : all;
-      const closed = !narrow && folded.includes(group.label);
-      return (
-        <div key={group.label} className="mb-4 grid gap-0.5">
-          {!narrow && (
-            <button
-              className="flex items-center justify-between px-3 py-2 text-[10.5px] font-semibold tracking-[.11em] text-slate-500 uppercase"
-              aria-expanded={!closed}
-              onClick={() =>
-                fold(closed ? folded.filter((g) => g !== group.label) : [...folded, group.label])
-              }
-            >
-              {group.label}
-              <Icon name={closed ? "chevron" : "down"} size={14} />
-            </button>
-          )}
-          {!closed &&
-            items.map((item) => (
-              <button
-                key={item}
-                aria-label={label(item)}
-                title={label(item)}
-                aria-current={item === page ? "page" : undefined}
-                className={`nav-item ${narrow ? "justify-center" : ""}`}
-                onClick={() => select(item)}
-              >
-                <Icon name={pageIcon(item)} size={18} />
-                {!narrow && label(item)}
-                {!narrow && item === "Visit queue" && (
-                  <span className="ml-auto rounded bg-blue-50 px-2 text-xs text-primary">
-                    {ops[item].filter((r) => r.data.status === "Waiting").length}
-                  </span>
-                )}
-              </button>
-            ))}
-          {!closed && more && (
-            <button
-              className="nav-item text-primary"
-              title="More clinical pages"
-              onClick={() => {
-                extend(items.length < all.length);
-              }}
-            >
-              <Icon name={items.length < all.length ? "down" : "menu"} size={18} />
-              {!narrow && (items.length < all.length ? "More clinical pages" : "Show fewer")}
-            </button>
-          )}
-        </div>
-      );
-    });
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(""), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  function notify(title: string, body: string) {
+    setToast(body);
+    sendWebNotification(title, body);
   }
-  const matches = (str: string) => str.toLowerCase().includes(term.trim().toLowerCase());
+
+  function selectSection(
+    next: Area | "Approvals" | "Departments" | "QR Booking" | "Files" | "Reports" | "Activity" | null,
+  ) {
+    setSection(next);
+    setView(next === "Admissions" ? "Board" : "List");
+    setSegment("");
+    setFilter("");
+    setQuery("");
+    setDetail(null);
+    window.scrollTo(0, 0);
+  }
+
+  function download(filename: string, report: string[][]) {
+    downloadCsv(filename, report);
+    setToast("CSV downloaded.");
+  }
+
+  const allStats = summary(db);
+  const metricCards: [string, string | number][] = [];
+  if (patient) {
+    metricCards.push(
+      ["Confirmed visits", visibleRows(db, "Appointments", role).filter((r) => r.data.status === "Confirmed").length],
+      ["Published reports", visibleRows(db, "Lab", role).length],
+      [
+        "Balance due",
+        money(
+          visibleRows(db, "Billing", role)
+            .filter((r) => r.data.kind === "Bill")
+            .reduce((sum, r) => sum + due(r), 0),
+        ),
+      ],
+    );
+  } else {
+    if (allowedAreas.includes("Patients")) metricCards.push(["Patients", db.Patients.length]);
+    if (allowedAreas.includes("Appointments"))
+      metricCards.push([
+        "Confirmed visits",
+        visibleRows(db, "Appointments", role).filter((r) => r.data.status === "Confirmed").length,
+      ]);
+    if (allowedAreas.includes("Admissions"))
+      metricCards.push(["Beds occupied", `${allStats.occupied} / ${allStats.beds}`]);
+    if (allowedAreas.includes("Billing"))
+      metricCards.push(["Collected revenue", money(allStats.revenue)]);
+    if (metricCards.length < 3 && allowedAreas.includes("Lab"))
+      metricCards.push(["Pending labs", db.Lab.filter((r) => r.data.status === "Pending").length]);
+    if (metricCards.length < 3 && allowedAreas.includes("Pharmacy"))
+      metricCards.push([
+        "Pending orders",
+        db.Pharmacy.filter((r) => r.data.status === "Pending").length,
+      ]);
+    if (metricCards.length < 3 && allowedAreas.includes("Nursing"))
+      metricCards.push(["Vitals recorded", db.Nursing.length]);
+  }
+
   return (
-    <main
-      className={`workspace min-h-dvh bg-canvas text-ink lg:grid ${collapsed ? "lg:grid-cols-[76px_minmax(0,1fr)]" : "lg:grid-cols-[234px_minmax(0,1fr)]"}`}
-    >
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-white lg:flex">
-        <button
-          className="flex h-[72px] shrink-0 items-center gap-2.5 border-b border-line px-5"
-          aria-label="CarePoint home"
-          onClick={() => select("Overview")}
-        >
-          <span className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-primary text-white">
-            <Icon name="pulse" size={25} />
-          </span>
-          {!collapsed && (
-            <b className="text-[22px] tracking-[-.05em]">
-              CarePoint<span className="text-primary">.</span>
-            </b>
+    <main className="workspace min-h-dvh bg-[#fafafa] text-ink">
+      {/* Slim Bahmni-style forest-green utility bar */}
+      <header className="sticky top-0 z-20 flex h-13 items-center justify-between bg-forest-deep px-3 text-white shadow-sm sm:px-5">
+        <div className="flex items-center gap-2">
+          {dbConnected && (
+            <span
+              title="Connected to Neon Postgres Realtime"
+              className="hidden items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-[#e5efe8] sm:inline-flex"
+            >
+              <span className="size-2 rounded-full bg-[#8be0a4]" />
+              Live DB
+            </span>
           )}
-        </button>
-        <nav aria-label="Workspace" className="min-h-0 flex-1 overflow-y-auto px-3 pt-3">
-          {navigationList(false)}
-        </nav>
-        <div className="border-t border-line p-3">
           <button
-            className="nav-item w-full"
-            aria-label="Settings"
-            onClick={() => select("Settings")}
+            type="button"
+            onClick={() => selectSection(null)}
+            className="flex items-center gap-2 rounded px-2 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+            aria-label="CarePoint home"
           >
-            <Icon name="settings" />
-            {!collapsed && "Settings"}
+            <Icon name="pulse" size={18} />
+            <span className="hidden sm:inline">CarePoint</span>
           </button>
-        </div>
-      </aside>
-      <div className="min-w-0">
-        <header className="sticky top-0 z-10 flex h-[72px] items-center gap-3 border-b border-line bg-white px-4 sm:gap-5 sm:px-7">
-          <button
-            aria-label="Open navigation"
-            className="lg:hidden"
-            onClick={() => setNavOpen(true)}
-          >
-            <Icon name="menu" />
-          </button>
-          <button
-            aria-label="Collapse or expand sidebar"
-            className="hidden text-muted lg:block"
-            onClick={() => collapse(!collapsed)}
-          >
-            <Icon name="panel" />
-          </button>
-          <button
-            className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-line bg-[#f7f9fb] px-3 text-left text-[13px] text-slate-500 sm:max-w-[450px]"
-            onClick={() => {
-              show("search");
-              search("");
-            }}
-          >
-            <Icon name="search" size={18} />
-            <span className="truncate">
-              Search{" "}
-              <span className="hidden sm:inline">
-                {patient ? "my records" : "patients, doctors, records"}…
+          {section && (
+            <button
+              type="button"
+              onClick={() => selectSection(null)}
+              className="flex items-center gap-1.5 rounded bg-white/12 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+            >
+              <span className="inline-flex rotate-180">
+                <Icon name="arrow" size={13} />
               </span>
+              Back
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {dbConnected && (
+            <span
+              title="Connected to Neon Postgres Realtime"
+              className="hidden items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-[#e5efe8] sm:inline-flex"
+            >
+              <span className="size-2 rounded-full bg-[#8be0a4]" />
+              Live DB
             </span>
-            <kbd className="ml-auto hidden rounded border border-line bg-white px-1.5 text-xs sm:block">
-              Ctrl K
-            </kbd>
-          </button>
+          )}
           <button
-            className="relative ml-auto p-2 text-muted"
-            aria-label="Notifications"
-            onClick={() => show("alerts")}
+            type="button"
+            onClick={async () => {
+              const result = await requestNotificationPermission();
+              setNotifPerm(result);
+              if (result === "granted") {
+                sendWebNotification("CarePoint alerts enabled", "You will receive live updates here.");
+                setToast("Web notifications enabled.");
+              } else if (result === "denied") {
+                setToast("Browser notifications are blocked in browser settings.");
+              }
+            }}
+            aria-label={
+              notifPerm === "granted" ? "Web notifications enabled" : "Enable web notifications"
+            }
+            title={notifPerm === "granted" ? "Notifications on" : "Enable notifications"}
+            className={`relative grid size-9 place-items-center rounded border border-white/25 transition-colors hover:bg-white/15 ${
+              notifPerm === "granted" ? "bg-white/20 text-white" : "bg-[#194430] text-white/85"
+            }`}
           >
-            <Icon name="bell" size={22} />
-            {alerts.some((a) => !read.includes(a.message)) && (
-              <span className="absolute top-2 right-2 size-2 rounded-full bg-red-500 ring-2 ring-white" />
+            <Icon name="bell" size={16} />
+            {notifPerm === "granted" && (
+              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[#f5ebd9]" />
             )}
           </button>
-          <button
-            className="flex items-center gap-2.5 border-l border-line pl-3 text-left sm:pl-5"
-            aria-label="Account and sign out"
-            onClick={() => show("profile")}
+
+          <select
+            aria-label="Current location"
+            value={location}
+            onChange={(e) => {
+              const nextLoc = e.target.value as LocationName;
+              setLocation(nextLoc);
+              setDetail(null);
+              setFilter("");
+              setQuery("");
+              setToast(`Switched to ${nextLoc} — showing ${nextLoc} details.`);
+            }}
+            className="h-9 rounded border border-white/25 bg-[#194430] px-2.5 text-xs font-medium text-white outline-none focus:border-white"
           >
-            <span className="grid size-9 place-items-center rounded-full bg-[#dcecff] text-sm font-semibold text-primary">
-              {initials}
-            </span>
-            <span className="hidden sm:grid">
-              <strong className="max-w-36 truncate text-sm font-semibold">{person}</strong>
-              <span className="text-xs text-muted">{role === "Admin" ? "Admin · Demo" : role}</span>
-            </span>
-            <Icon name="down" size={15} />
-          </button>
-        </header>
-        {navOpen && (
-          <Dialog title="CarePoint" onClose={() => setNavOpen(false)}>
-            {navigationList(true)}
-            <button className="nav-item" onClick={() => select("Settings")}>
-              Settings
-            </button>
-          </Dialog>
-        )}
-        {overlay === "card" && (
-          <Dialog title="CarePoint · Patient ID" onClose={() => show(null)}>
-            <div className="rounded-xl bg-sky-50 p-6">
-              <strong className="text-2xl">{person}</strong>
-              <p className="mt-3">
-                {db.Patients[0].id} · Born {dateLabel(db.Patients[0].data.dob)}
-              </p>
-              <p className="mt-2">
-                Emergency contact: {db.Patients[0].data.emergency || "Not listed"}
-              </p>
-            </div>
-            <button className="btn mt-4" onClick={() => window.print()}>
-              Print ID card
-            </button>
-          </Dialog>
-        )}
-        {overlay === "profile" && (
-          <Dialog title={person} onClose={() => show(null)}>
-            <p className="text-sm text-muted">
-              {role} · {account}
-            </p>
-            <div className="mt-5 grid gap-3">
-              <button className="btn" onClick={() => go("Settings")}>
-                <Icon name="settings" />
-                Workspace settings
-              </button>
-              <button className="btn action" onClick={onExit}>
-                <Icon name="exit" />
-                Sign out / switch role
-              </button>
-            </div>
-          </Dialog>
-        )}
-        {overlay === "alerts" && (
-          <Dialog title="Notifications" onClose={() => show(null)}>
-            <button className="link mb-3" onClick={() => markRead(alerts.map((a) => a.message))}>
-              Mark all as read
-            </button>
-            {alerts.map((a) => (
-              <button className="nav-item w-full" key={a.message} onClick={() => go(a.to)}>
-                <Icon name={pageIcon(a.to)} />
-                {a.message}
-                {!read.includes(a.message) && (
-                  <span className="ml-auto size-2 rounded-full bg-primary" />
-                )}
-              </button>
+            {locationsByRole[role].map((loc) => (
+              <option key={loc} value={loc} className="bg-[#194430] text-white">
+                {loc}
+              </option>
             ))}
-            {!alerts.length && "No new alerts."}
-          </Dialog>
-        )}
-        {overlay === "search" && (
-          <Dialog title="Search workspace" onClose={() => show(null)}>
-            <input
-              autoFocus
-              className={`${inputClass} mb-3`}
-              aria-label="Search workspace"
-              placeholder="Enter a name, module or ID"
-              value={term}
-              onChange={(e) => search(e.target.value)}
-            />
-            <div className="max-h-[54vh] overflow-auto">
-              {navigation
-                .filter((item) => matches(label(item)))
-                .map((item) => (
-                  <button className="nav-item w-full" key={item} onClick={() => go(item)}>
-                    <Icon name={pageIcon(item)} />
-                    {label(item)}
-                  </button>
-                ))}
-              {term.trim() &&
-                (Object.keys(db) as Area[]).flatMap((key) =>
-                  visibleRows(db, key, role)
-                    .filter((r) => matches(`${r.name} ${r.id}`))
-                    .slice(0, 6)
-                    .map((r) => (
-                      <button
-                        key={r.id}
-                        className="nav-item w-full"
-                        onClick={() => {
-                          go(key);
-                          setSegment(r.data.kind || "");
-                          setDetail(r.id);
-                        }}
-                      >
-                        <Icon name={pageIcon(key)} />
-                        {r.name} · {r.id}
-                      </button>
-                    )),
-                )}
-              <p className="hidden p-3 text-sm text-muted only:block">No results found.</p>
-            </div>
-          </Dialog>
-        )}
-        <Suspense
-          fallback={
-            <div role="status" className="m-6 h-44 animate-pulse rounded-xl bg-slate-100 p-6">
-              Loading workspace…
-            </div>
-          }
-        >
-          <section className="mx-auto max-w-[1500px] p-4 sm:p-7 xl:px-8">
-            {patient && page === "Overview" && (
-              <button className="link mb-3" onClick={() => show("card")}>
-                <Icon name="people" size={17} />
-                My patient ID
-              </button>
-            )}
-            {page !== "Overview" && (
-              <div className="mb-4 flex items-center gap-2 text-xs text-muted">
-                <button onClick={() => select("Overview")}>Dashboard</button>
-                <Icon name="chevron" size={13} />
-                {label(page)}
-              </div>
-            )}
-            {isDesk(page) ? (
+          </select>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setUserMenuOpen((open) => !open)}
+              aria-expanded={userMenuOpen}
+              aria-label="User menu"
+              className="flex h-9 items-center gap-1.5 rounded bg-primary px-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+            >
+              <Icon name="people" size={16} />
+              <Icon name="down" size={13} />
+            </button>
+
+            {userMenuOpen && (
               <>
-                <input
-                  className={`${inputClass} mb-4 max-w-xs`}
-                  type="search"
-                  placeholder={`Search ${page.toLowerCase()}…`}
-                  aria-label="Search records"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                <div
+                  className="fixed inset-0 z-10"
+                  onClick={() => setUserMenuOpen(false)}
                 />
-                <Desk
-                  key={page}
-                  query={query}
-                  exportRows={download}
-                  role={role}
-                  name={page}
-                  db={db}
-                  ops={ops}
-                  onSave={(next, records, event) => {
-                    setOps(records);
-                    onChange(next, event);
-                    setToast(event + " · Saved");
-                    setQuery("");
-                  }}
-                />
-              </>
-            ) : page === "Overview" ? (
-              <Dashboard
-                db={db}
-                role={role}
-                select={select}
-                start={(action) => setForm({ action })}
-              />
-            ) : (
-              <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-                <div className="max-w-xl">
-                  <h1 className="text-3xl font-bold tracking-tight">
-                    {page === "Activity" ? "Activity log" : label(page)}
-                  </h1>
-                  <p className="mt-2 text-sm text-muted">
-                    {patient && page !== "Settings"
-                      ? page === "Lab"
-                        ? "Open a published result to download your report."
-                        : page === "Billing"
-                          ? "View your charges and download payment receipts."
-                          : "Manage upcoming visits and review your appointment history."
-                      : pages[page].description}
-                  </p>
-                </div>
-                {action && canAct(role, action) && (
+                <div className="absolute right-0 z-20 mt-1 w-52 overflow-hidden rounded-lg bg-forest-deep text-sm text-white shadow-xl">
+                  <div className="flex items-center gap-2.5 border-b border-white/15 px-4 py-3 font-semibold">
+                    <Icon name="people" size={16} />
+                    <span className="truncate">{person}</span>
+                  </div>
+                  <div className="flex items-center gap-2.5 border-b border-white/15 px-4 py-2.5 text-xs text-[#e5efe8]">
+                    <Icon name="building" size={15} />
+                    <span>{location}</span>
+                  </div>
                   <button
                     type="button"
-                    className={`${primary} !w-auto`}
-                    onClick={() => setForm({ action })}
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      onExit();
+                    }}
+                    className="flex w-full items-center gap-2.5 px-4 py-3 text-left font-medium text-white transition-colors hover:bg-white/10"
                   >
-                    <Icon name="plus" size={17} />
-                    {actions[action]}
+                    <Icon name="exit" size={16} />
+                    Logout
                   </button>
-                )}
-                {page === "Reports" && (
-                  <button type="button" className={`${primary} !w-auto`} onClick={exportReports}>
-                    Export CSV
-                  </button>
-                )}
-              </div>
+                </div>
+              </>
             )}
-            {page === "Settings" && (
-              <div className="grid gap-5">
-                <section className="surface grid gap-4 p-5">
-                  <h2>Workspace preferences</h2>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={compact}
-                      onChange={(e) => setCompact(e.target.checked)}
-                    />
-                    Show 20 records per page instead of 10
-                  </label>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={collapsed}
-                      onChange={(e) => collapse(e.target.checked)}
-                    />
-                    Use compact desktop sidebar
-                  </label>
-                </section>
-                {role !== "Patient" && (
-                  <section className="surface p-5">
-                    <h2>Department shortcuts</h2>
-                    <p className="mb-4 mt-1 text-sm text-muted">
-                      Choose which departments appear in your navigation.
-                    </p>
-                    <div className="grid gap-3 text-sm sm:grid-cols-3">
-                      {deskNames
-                        .filter((n) => canOpen(role, n) && !denied[role]?.includes(n))
-                        .map((n) => (
-                          <label key={n}>
-                            <input
-                              type="checkbox"
-                              checked={!hidden.includes(n)}
-                              onChange={(e) =>
-                                setHidden(
-                                  e.target.checked ? hidden.filter((h) => h !== n) : [...hidden, n],
-                                )
-                              }
-                            />{" "}
-                            {n}
-                          </label>
-                        ))}
-                    </div>
-                  </section>
-                )}
-                {role === "Admin" && (
-                  <section className="surface p-5">
-                    <h2>Role access</h2>
-                    <p className="mt-2 text-sm text-muted">
-                      Core pages are fixed by role. Turn additional department access on or off for
-                      this session.
-                    </p>
-                    {demoRoles.map((r) => (
-                      <details key={r} className="border-b border-line py-3 text-sm">
-                        <summary className="cursor-pointer font-semibold">{r}</summary>
-                        <p className="mt-2 text-muted">
-                          {navGroups
-                            .flatMap((g) => g.items)
-                            .filter(
-                              (p) =>
-                                !isDesk(p) &&
-                                (r === "Admin" ||
-                                  p === "Overview" ||
-                                  (p !== "Activity" && p !== "Settings" && roles[p].includes(r))),
-                            )
-                            .join(" · ")}
-                        </p>
-                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                          {deskNames
-                            .filter((n) => canOpen(r, n))
-                            .map((n) => (
-                              <label key={n}>
-                                <input
-                                  type="checkbox"
-                                  disabled={r === "Admin"}
-                                  checked={!denied[r]?.includes(n)}
-                                  onChange={(e) => {
-                                    const allowed = e.target.checked;
-                                    const list = denied[r] ?? [];
-                                    setDenied({
-                                      ...denied,
-                                      [r]: allowed ? list.filter((i) => i !== n) : [...list, n],
-                                    });
-                                    onChange(
-                                      db,
-                                      `${r} · ${n} access ${allowed ? "enabled" : "disabled"}`,
-                                    );
-                                  }}
-                                />{" "}
-                                {n}
-                              </label>
-                            ))}
-                        </div>
-                      </details>
-                    ))}
-                  </section>
-                )}
-              </div>
-            )}
-            {page === "Activity" && (
-              <input
-                className={`${inputClass} mb-4 max-w-xs`}
-                type="search"
-                aria-label="Filter log"
-                placeholder="Filter activity…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            )}
-            {page === "Activity" && (
-              <ol className={`${panel} divide-y divide-line`}>
-                {activity
-                  .filter((a) =>
-                    `${a.role} ${a.time} ${a.event}`.toLowerCase().includes(query.toLowerCase()),
-                  )
-                  .map((a, i) => (
-                    <li className="flex flex-wrap items-center gap-3 p-4 text-sm" key={i}>
-                      <span className="rounded-lg bg-sky-50 p-2 text-primary">
-                        <Icon name="history" size={18} />
-                      </span>
-                      <div>
-                        <strong>{a.event}</strong>
-                        <p className="text-xs text-muted">{a.role}</p>
-                      </div>
-                      <span className="ml-auto text-xs text-muted">{a.time}</span>
-                    </li>
-                  ))}
-                <li className="hidden p-5 text-sm text-muted only:block">No matching activity.</li>
-              </ol>
-            )}
-            {toast && (
-              <div
-                role="status"
-                className="fixed right-4 bottom-4 z-10 flex w-[min(26rem,calc(100%-2rem))] items-center justify-between gap-2 rounded-xl border border-[#b8ddc7] bg-[#e8f5ed] px-4 py-1 text-sm font-medium text-[#166534] shadow-lg"
-              >
-                <span>{toast}</span>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1140px] px-4 py-8 sm:px-6 sm:py-10">
+        {section === null ? (
+          <div className="mx-auto grid max-w-[660px] gap-6">
+            {/* Calm personalized header */}
+            <div className="grid justify-items-center gap-2 text-center">
+              <p className="inline-flex items-center gap-2 rounded-full border border-[#c9d8c8] bg-primary-soft px-3.5 py-1 text-xs font-semibold text-primary">
+                <Icon name="building" size={14} />
+                {location}
+                <span className="text-muted/70">·</span>
+                <span className="font-medium text-muted">{locationDescription(location)}</span>
+              </p>
+              <h1 className="mt-1 text-[clamp(1.6rem,2.6vw,2rem)] font-bold tracking-[-0.03em] text-ink">
+                {patient ? `Welcome, ${db.Patients[0].name}` : `Welcome, ${person.split(" ")[0]}`}
+              </h1>
+              <p className="text-sm text-muted">
+                Choose a tile below to view or update records for{" "}
+                <strong className="font-semibold text-ink">{location}</strong>.
+              </p>
+            </div>
+
+            {/* Quick attention pills (tap to jump straight in) */}
+            {!patient && (
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {(() => {
+                  const waiting = scopedApprovals.filter((a) => a.status === "Waiting").length;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => selectSection("Approvals")}
+                      className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all hover:-translate-y-0.5 ${
+                        waiting > 0
+                          ? "border-[#e5cfa9] bg-[#f9efe3] text-[#a45d19] hover:border-[#a45d19]"
+                          : "border-line bg-white text-muted hover:border-primary hover:text-primary"
+                      }`}
+                    >
+                      <Icon name="shield" size={14} />
+                      {waiting > 0 ? `${waiting} approval${waiting === 1 ? "" : "s"} waiting` : "All approvals clear"}
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
-                  className="grid size-11 shrink-0 place-items-center rounded-lg"
-                  aria-label="Dismiss notification"
-                  onClick={() => setToast("")}
+                  onClick={() => selectSection("Files")}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-line bg-white px-4 py-1.5 text-xs font-semibold text-muted transition-all hover:-translate-y-0.5 hover:border-primary hover:bg-primary-soft hover:text-primary"
                 >
-                  <Icon name="close" size={17} />
+                  <Icon name="clock" size={14} />
+                  {scopedFiles.length} {scopedFiles.length === 1 ? "file" : "files"} · 6-mo auto-delete
                 </button>
               </div>
             )}
-            {page === "Reports" && (
-              <>
-                {role === "Admin" && <Analytics report db={db} select={select} />}
-                <div className="mb-4 flex items-center justify-between gap-3">
-                  <h2>Financial summary</h2>
+
+            {/* Quick tile search */}
+            {tabs.length > 6 && (
+              <div className="mx-auto w-full max-w-[340px]">
+                <div className="flex h-11 items-center gap-2.5 rounded-full border border-line bg-white px-4 shadow-[0_2px_8px_rgba(37,42,38,0.04)] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+                  <Icon name="search" size={16} />
+                  <input
+                    type="search"
+                    value={tileQuery}
+                    onChange={(e) => setTileQuery(e.target.value)}
+                    placeholder="Find a module…"
+                    aria-label="Find a module"
+                    className="h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none! placeholder:text-muted"
+                  />
+                  {tileQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setTileQuery("")}
+                      aria-label="Clear search"
+                      className="text-muted hover:text-ink"
+                    >
+                      <Icon name="close" size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Clean centered 3-column square tile grid */}
+            {(() => {
+              const filteredTabs = tabs.filter((t) =>
+                label(t).toLowerCase().includes(tileQuery.trim().toLowerCase()),
+              );
+              if (filteredTabs.length === 0) {
+                return (
+                  <div className="rounded-2xl border border-dashed border-line bg-white py-12 text-center text-sm text-muted">
+                    No matching modules for &ldquo;{tileQuery}&rdquo;.
+                  </div>
+                );
+              }
+              return (
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5">
+                  {filteredTabs.map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => selectSection(tab)}
+                      className="group flex aspect-[1.06/1] flex-col items-center justify-center gap-3 rounded-2xl border border-line bg-white p-5 text-center shadow-[0_3px_12px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-1 hover:border-primary/60 hover:shadow-[0_14px_28px_rgba(40,107,74,0.12)] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    >
+                      <span className="grid size-14 place-items-center rounded-2xl bg-primary-soft text-primary transition-all duration-150 group-hover:scale-105 group-hover:bg-primary group-hover:text-white">
+                        <Icon
+                          name={
+                            tab === "QR Booking"
+                              ? "calendar"
+                              : tab === "Approvals"
+                                ? "shield"
+                                : tab === "Departments"
+                                  ? "building"
+                                  : tab === "Files"
+                                    ? "file"
+                                    : pageIcon(tab)
+                          }
+                          size={28}
+                        />
+                      </span>
+                      <strong className="text-[15px] font-semibold leading-tight tracking-[-0.015em] text-ink">
+                        {label(tab)}
+                      </strong>
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        ) : (
+          <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(37,42,38,0.05)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-canvas/55 px-5 py-4">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => selectSection(null)}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink shadow-[0_1px_3px_rgba(37,42,38,0.04)] transition-colors hover:border-primary hover:bg-primary-soft hover:text-primary"
+                >
+                  <span className="inline-flex rotate-180">
+                    <Icon name="arrow" size={16} />
+                  </span>
+                  Back
+                </button>
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary">
+                    <Icon
+                      name={
+                        section === "QR Booking"
+                          ? "calendar"
+                          : section === "Approvals"
+                            ? "shield"
+                            : section === "Departments"
+                              ? "building"
+                              : section === "Files"
+                                ? "file"
+                                : pageIcon(section)
+                      }
+                      size={19}
+                    />
+                  </span>
+                  <div>
+                    <h1 className="!text-lg font-bold leading-tight tracking-[-0.02em]">
+                      {label(section)}
+                    </h1>
+                    <p className="text-xs text-muted">{locationDescription(location)}</p>
+                  </div>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+                <Icon name="building" size={13} />
+                {location}
+              </span>
+            </div>
+
+            <Suspense
+              fallback={
+                <div role="status" className="p-8 text-sm text-muted">
+                  Loading…
+                </div>
+              }
+            >
+            {section === "QR Booking" ? (
+              <QrBookingPanel
+                doctors={db.Doctors}
+                location={location}
+                defaultPatientName={patient ? db.Patients[0]?.name : undefined}
+                onConfirmed={(booking) => {
+                  const patientIdNew = `PAT-QR-${booking.bookingId.slice(-4)}`;
+                  const userIdNew = `USR-QR-${booking.bookingId.slice(-4)}`;
+                  const billIdNew = `BIL-QR-${booking.bookingId.slice(-4)}`;
+                  const nextDb: Store = {
+                    ...db,
+                    Patients: [
+                      ...db.Patients,
+                      {
+                        id: patientIdNew,
+                        name: booking.patientName,
+                        data: {
+                          email: booking.loginEmail,
+                          phone: booking.phone,
+                          dob: "1995-01-01",
+                          blood: "Unknown",
+                          allergies: booking.notes || "None reported",
+                          conditions: "",
+                          emergency: booking.phone,
+                          insurance: "",
+                          address: booking.location,
+                          status: "Active",
+                        },
+                      },
+                    ],
+                    Users: [
+                      ...db.Users,
+                      {
+                        id: userIdNew,
+                        name: booking.patientName,
+                        data: {
+                          email: booking.loginEmail,
+                          role: "Patient",
+                          status: "Active",
+                        },
+                      },
+                    ],
+                    Appointments: [
+                      ...db.Appointments,
+                      {
+                        id: booking.bookingId,
+                        name: booking.reason,
+                        data: {
+                          patient: patientIdNew,
+                          doctor: booking.doctorId,
+                          date: booking.date,
+                          time: booking.time,
+                          status: "Confirmed",
+                        },
+                      },
+                    ],
+                    Billing: [
+                      ...db.Billing,
+                      {
+                        id: billIdNew,
+                        name: `QR Consultation · ${booking.doctorName}`,
+                        data: {
+                          kind: "Bill",
+                          patient: patientIdNew,
+                          total: String(booking.fee * 100),
+                          paid: booking.paymentStatus === "Paid" ? String(booking.fee * 100) : "0",
+                          items: `Consultation (${booking.reason}) — ${booking.fee}`,
+                          date: booking.date,
+                          status: booking.paymentStatus === "Paid" ? "Paid" : "Pending",
+                        },
+                      },
+                    ],
+                  };
+                  onChange(
+                    nextDb,
+                    `QR Appointment booked · ${booking.bookingId} (${booking.patientName}) · Login created: ${booking.loginEmail}`,
+                  );
+                  void createQrBookingApi(booking);
+                  notify(
+                    "Appointment confirmed & login ready",
+                    `${booking.bookingId} · Login: ${booking.loginEmail}`,
+                  );
+                }}
+              />
+            ) : section === "Approvals" ? (
+              <ApprovalsPanel
+                items={scopedApprovals}
+                role={role}
+                onApprove={(id) => {
+                  const item = approvals.find((a) => a.id === id);
+                  const today = new Date().toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                  });
+                  setApprovals((prev) =>
+                    prev.map((a) => (a.id === id ? { ...a, status: "Approved", updatedAt: today } : a)),
+                  );
+                  if (item) {
+                    onChange(db, `Approved ${item.id} · ${item.title}`);
+                    void updateApprovalApi(id, "Approved", today, role, item.title);
+                    notify("Approval completed", `Approved — ${item.autoNextStep}`);
+                  }
+                }}
+                onSendBack={(id) => {
+                  const item = approvals.find((a) => a.id === id);
+                  const today = new Date().toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                  });
+                  setApprovals((prev) =>
+                    prev.map((a) => (a.id === id ? { ...a, status: "Sent back", updatedAt: today } : a)),
+                  );
+                  if (item) {
+                    onChange(db, `Sent back ${item.id} · ${item.title}`);
+                    void updateApprovalApi(id, "Sent back", today, role, item.title);
+                    notify("Sent back", `Sent back ${item.id} for review.`);
+                  }
+                }}
+                onCreate={(newItem) => {
+                  setApprovals((prev) => [newItem, ...prev]);
+                  onChange(db, `Requested approval · ${newItem.title}`);
+                  void createApprovalApi(newItem);
+                  notify("New approval request", `Sent to ${newItem.approver} for approval.`);
+                }}
+              />
+            ) : section === "Departments" ? (
+              <DepartmentsPanel
+                pausedIds={pausedDeptIds}
+                onToggleStatus={(dept) => {
+                  const isPaused = pausedDeptIds.includes(dept.id);
+                  setPausedDeptIds((prev) =>
+                    isPaused ? prev.filter((id) => id !== dept.id) : [...prev, dept.id],
+                  );
+                  void toggleDeptStatusApi(dept.id, isPaused ? "Active" : "Paused", role);
+                  onChange(
+                    db,
+                    `${dept.code} ${dept.name} · ${isPaused ? "Activated" : "Paused"}`,
+                  );
+                  setToast(`${dept.name} marked ${isPaused ? "Active" : "Paused"}.`);
+                }}
+                onOpenModule={(mod) => selectSection(mod)}
+                onRequestApproval={(dept) => {
+                  const today = new Date().toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                  });
+                  const newApproval: ApprovalItem = {
+                    id: `APR-${Math.floor(200 + Math.random() * 800)}`,
+                    title: `Service request · ${dept.name}`,
+                    details: `Submitted from ${location} for ${dept.categoryName}.`,
+                    requestedBy: role,
+                    approver: "Supervisor",
+                    autoNextStep: `Routes automatically to ${dept.name} queue once approved.`,
+                    status: "Waiting",
+                    updatedAt: today,
+                  };
+                  setApprovals((prev) => [newApproval, ...prev]);
+                  void createApprovalApi(newApproval);
+                  onChange(db, `Requested approval for ${dept.name}`);
+                  selectSection("Approvals");
+                  notify("Approval request sent", `Sent ${dept.name} request to Approvals.`);
+                }}
+              />
+            ) : section === "Files" ? (
+              <FilesPanel
+                files={scopedFiles}
+                deletedCount={autoDeletedCount}
+                role={role}
+                onUpload={(newFile, contentBase64, mimeType) => {
+                  const optimistic = { ...newFile, hasContent: Boolean(contentBase64) };
+                  const { active, deleted } = pruneExpiredFiles([optimistic, ...files]);
+                  setFiles(active);
+                  if (deleted.length) {
+                    setAutoDeletedCount((c) => c + deleted.length);
+                  }
+                  void uploadFileApi(newFile, location, contentBase64, mimeType);
+                  onChange(db, `Uploaded file · ${newFile.name}`);
+                  notify(
+                    "File uploaded",
+                    `${newFile.name} saved (auto-deletes on ${newFile.expiresAt}).`,
+                  );
+                }}
+                onDelete={(id) => {
+                  const removed = files.find((f) => f.id === id);
+                  setFiles((prev) => prev.filter((f) => f.id !== id));
+                  void deleteFileApi(id, role);
+                  if (removed) {
+                    onChange(db, `Deleted file · ${removed.name}`);
+                    notify("File deleted", `Deleted ${removed.name}.`);
+                  }
+                }}
+                onRunCleanup={() => {
+                  void (async () => {
+                    const serverDeleted = await cleanupFilesApi();
+                    const { active, deleted } = pruneExpiredFiles(files);
+                    const total = serverDeleted.length || deleted.length;
+                    if (total > 0) {
+                      setFiles(active);
+                      setAutoDeletedCount((c) => c + total);
+                      onChange(db, `Auto-deleted ${total} expired file(s) (> 6 months)`);
+                      notify(
+                        "6-month cleanup complete",
+                        `Removed ${total} expired ${total === 1 ? "file" : "files"}.`,
+                      );
+                    } else {
+                      setToast("All files are within the 6-month retention window.");
+                    }
+                  })();
+                }}
+              />
+            ) : section === "Reports" ? (
+              <div className="grid gap-5 p-4 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2>Financial &amp; occupancy summary</h2>
                   <select
                     className="mini"
                     aria-label="Financial period"
                     value={days}
-                    onChange={(e) => period(+e.target.value)}
+                    onChange={(e) => setDays(+e.target.value)}
                   >
                     <option value="1">Today</option>
                     <option value="7">Last 7 days</option>
@@ -1609,189 +1717,165 @@ function Workspace({
                   </select>
                 </div>
                 <Reports db={db} stats={stats} />
-              </>
-            )}
-            {expiryAlerts > 0 && (
-              <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-[#92400e]">
-                <strong>
-                  {expiryAlerts} stock {expiryAlerts === 1 ? "batch needs" : "batches need"}{" "}
-                  attention.
-                </strong>{" "}
-                Expired batches can’t be dispensed. Filter Inventory by status to review them.
-              </p>
-            )}
-            {area && (
-              <div className={panel}>
-                {kinds && (
-                  <div
-                    className="flex flex-wrap gap-1 border-b border-line px-3 py-2"
-                    aria-label="Record view"
-                  >
-                    {kinds.map((kind) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        aria-pressed={currentKind === kind}
-                        className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${currentKind === kind ? "bg-[#eaf4fc] text-primary" : "text-muted hover:bg-canvas"}`}
-                        onClick={() => {
-                          setIndex(0);
-                          setView(kind === "Bed" ? "Board" : "List");
-                          setSegment(kind);
-                          setQuery("");
-                          setFilter("");
-                        }}
-                      >
-                        {segmentLabels[kind]}
-                      </button>
+              </div>
+            ) : section === "Activity" ? (
+              <div className="p-4 sm:p-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <h2>Activity log</h2>
+                  <input
+                    className={`${inputClass} max-w-xs`}
+                    type="search"
+                    aria-label="Filter activity"
+                    placeholder="Filter activity…"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </div>
+                <ol className="divide-y divide-line rounded-xl border border-line">
+                  {activity
+                    .filter((a) =>
+                      `${a.role} ${a.time} ${a.event}`.toLowerCase().includes(query.toLowerCase()),
+                    )
+                    .map((a, i) => (
+                      <li className="flex flex-wrap items-center gap-3 p-3.5 text-sm" key={i}>
+                        <span className="rounded-lg bg-primary-soft p-2 text-primary">
+                          <Icon name="history" size={16} />
+                        </span>
+                        <div>
+                          <strong>{a.event}</strong>
+                          <p className="text-xs text-muted">{a.role}</p>
+                        </div>
+                        <span className="ml-auto text-xs text-muted">{a.time}</span>
+                      </li>
                     ))}
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
-                  <div>
-                    <h2 className="font-semibold">
-                      {page === "Overview" && area === "Appointments"
-                        ? "Upcoming appointments"
-                        : pages[area].noun}
-                    </h2>
-                    <p className="mt-1 text-sm text-muted">
-                      {filtered.length} of {rows.length} records
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {page === "Overview" ? (
-                      <button className="link" onClick={() => select(area)}>
-                        View all <Icon name="arrow" size={16} />
-                      </button>
-                    ) : (
-                      <>
-                        <input
-                          className="mini max-w-44"
-                          type="search"
-                          aria-label="Filter records"
-                          placeholder="Filter records…"
-                          value={query}
-                          onChange={(e) => {
-                            setQuery(e.target.value);
-                            setIndex(0);
+                  <li className="hidden p-5 text-sm text-muted only:block">No activity yet.</li>
+                </ol>
+              </div>
+            ) : (
+              area && (
+                <>
+                  {kinds && (
+                    <div className="flex flex-wrap gap-1 border-b border-line bg-canvas/50 px-3 py-2">
+                      {kinds.map((kind) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          aria-pressed={currentKind === kind}
+                          className={`min-h-9 rounded-lg px-3 text-xs font-semibold ${
+                            currentKind === kind
+                              ? "bg-primary-soft text-primary"
+                              : "text-muted hover:bg-white"
+                          }`}
+                          onClick={() => {
+                            setView(kind === "Bed" ? "Board" : "List");
+                            setSegment(kind);
+                            setQuery("");
+                            setFilter("");
                           }}
-                        />
+                        >
+                          {segmentLabels[kind]}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
+                    <div>
+                      <h2 className="font-semibold">{pages[area].noun}</h2>
+                      <p className="text-xs text-muted">
+                        {filtered.length} of {rows.length} records
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        className="mini max-w-44"
+                        type="search"
+                        aria-label="Filter records"
+                        placeholder="Search…"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                      />
+                      {statuses.length > 1 && (
                         <select
                           className="mini"
                           aria-label="Filter by status"
                           value={filter}
-                          onChange={(e) => {
-                            setFilter(e.target.value);
-                            setIndex(0);
-                          }}
+                          onChange={(e) => setFilter(e.target.value)}
                         >
                           <option value="">All statuses</option>
-                          {statuses.map((status) => (
-                            <option key={status}>{status}</option>
+                          {statuses.map((s) => (
+                            <option key={s}>{s}</option>
                           ))}
                         </select>
-                        {view === "List" && (
-                          <select
-                            className="mini"
-                            value={sort}
-                            aria-label="Sort records"
-                            onChange={(e) => {
-                              setSort(e.target.value);
-                              setIndex(0);
-                            }}
-                          >
-                            {["Default", "Name", "Status", "Newest"].map((s) => (
-                              <option key={s} value={s}>
-                                {s === "Default" ? "Sort by" : s}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        {(area === "Appointments" || currentKind === "Bed") && (
-                          <button
-                            className="mini"
-                            onClick={() =>
-                              setView(
-                                view === "List"
-                                  ? area === "Appointments"
-                                    ? "Calendar"
-                                    : "Board"
-                                  : "List",
-                              )
-                            }
-                          >
-                            {view === "List"
-                              ? area === "Appointments"
-                                ? "Calendar"
-                                : "Bed board"
-                              : "List view"}
-                          </button>
-                        )}
+                      )}
+                      {(area === "Appointments" || currentKind === "Bed") && (
                         <button
+                          type="button"
                           className="mini"
                           onClick={() =>
-                            download(`${area}.csv`, [
-                              [
-                                "ID",
-                                "Name",
-                                ...(rows.length ? describe(db, area, rows[0]).map(([k]) => k) : []),
-                                "Status",
-                              ],
-                              ...filtered.map((row) => [
-                                row.id,
-                                row.name,
-                                ...describe(db, area, row).map(([, v]) => v || ""),
-                                statusFor(row),
-                              ]),
-                            ])
+                            setView(
+                              view === "List"
+                                ? area === "Appointments"
+                                  ? "Calendar"
+                                  : "Board"
+                                : "List",
+                            )
                           }
                         >
-                          CSV
+                          {view === "List"
+                            ? area === "Appointments"
+                              ? "Calendar"
+                              : "Bed board"
+                            : "List"}
                         </button>
-                      </>
-                    )}
+                      )}
+                      {action && canAct(role, action) && (
+                        <button
+                          type="button"
+                          className="btn action !min-h-9 !px-3 !py-1.5 !text-xs"
+                          onClick={() => setForm({ action })}
+                        >
+                          <Icon name="plus" size={14} />
+                          {actions[action]}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-                {view === "Calendar" ? (
-                  <Calendar db={db} rows={filtered} open={setDetail} />
-                ) : view === "Board" && currentKind === "Bed" ? (
-                  <WardBoard rows={filtered} db={db} open={setDetail} />
-                ) : (
-                  <>
-                    <RecordTable
-                      db={db}
-                      area={area}
-                      rows={filtered.slice(offset, offset + (page === "Overview" ? 5 : pageSize))}
-                      onOpen={setDetail}
-                    />
-                    {lastPage > 0 && page !== "Overview" && (
-                      <div className="flex items-center justify-end gap-3 border-t border-line p-4 text-sm">
-                        <button
-                          className="mini"
-                          disabled={!offset}
-                          onClick={() => setIndex(offset / pageSize - 1)}
-                        >
-                          Previous
-                        </button>
-                        {offset / pageSize + 1} of {lastPage + 1}
-                        <button
-                          className="mini"
-                          disabled={index >= lastPage}
-                          onClick={() => setIndex(index + 1)}
-                        >
-                          Next
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
+
+                  {view === "Calendar" ? (
+                    <Calendar db={db} rows={filtered} open={setDetail} />
+                  ) : view === "Board" && currentKind === "Bed" ? (
+                    <WardBoard rows={filtered} db={db} open={setDetail} />
+                  ) : (
+                    <RecordTable db={db} area={area} rows={filtered} onOpen={setDetail} />
+                  )}
+                </>
+              )
             )}
-            <p className="mt-5 text-sm text-muted">
-              Demo workspace · Fictional data only. Changes reset when you reload.
-            </p>
+            </Suspense>
           </section>
-        </Suspense>
+        )}
+
+        <p className="hidden" />
       </div>
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed right-4 bottom-4 z-10 flex w-[min(24rem,calc(100%-2rem))] items-center justify-between gap-2 rounded-xl border border-[#b9d4c7] bg-[#e3efe8] px-4 py-2 text-sm font-medium text-[#174a38] shadow-lg"
+        >
+          <span>{toast}</span>
+          <button
+            type="button"
+            className="grid size-8 shrink-0 place-items-center rounded-lg"
+            aria-label="Dismiss notification"
+            onClick={() => setToast("")}
+          >
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+      )}
+
       {!form && area && detailRow && (
         <RecordDetails
           area={area}
@@ -1803,7 +1887,7 @@ function Workspace({
           checkIn={
             area === "Appointments" &&
             detailRow.data.status === "Confirmed" &&
-            permitted("Visit queue") &&
+            canOpen(role, "Visit queue") &&
             detailRow.data.date === dateAt()
               ? () => {
                   const result = updateDesk("Visit queue", role, db, ops, {
@@ -1819,14 +1903,14 @@ function Workspace({
                   }
                   setOps(result.ops);
                   onChange(db, `Checked in · ${detailRow.id}`);
-                  select("Visit queue");
-                  setToast("Visit added to the queue.");
+                  setToast("Patient checked in to visit queue.");
                 }
               : undefined
           }
           onDownload={download}
         />
       )}
+
       {form && (
         <Suspense
           fallback={
@@ -1848,7 +1932,7 @@ function Workspace({
                 const destination = (Object.keys(mainAction) as Area[]).find(
                   (key) => mainAction[key] === form.action,
                 );
-                if (destination) select(destination);
+                if (destination && allowedAreas.includes(destination)) selectSection(destination);
               } else setDetail(null);
               setFilter("");
               setQuery("");
@@ -1862,21 +1946,27 @@ function Workspace({
 }
 
 export default function App() {
-  const [activeRole, setActiveRole] = useState<Role | null>("Admin");
+  const [screen, setScreen] = useState<"landing" | "login" | "workspace">("landing");
+  const [activeRole, setActiveRole] = useState<Role | null>(null);
   const [account, setAccount] = useState(demoEmail("Admin"));
+  const [location, setLocation] = useState<LocationName>("OPD-1");
   const [ops, setOps] = useState(seedOperations);
   const [denied, setDenied] = useState<Restrictions>({});
   const [db, setDb] = useState(seedWorkspace);
   const [attempts, setAttempts] = useState<Record<string, number>>({});
-  const [activity, setActivity] = useState<Activity[]>(() => [
-    { role: "Admin", event: "Opened admin demo", time: new Date().toLocaleString() },
-  ]);
+  const [activity, setActivity] = useState<Activity[]>([]);
   function log(role: Role, event: string) {
     setActivity((items) => [{ role, event, time: new Date().toLocaleString() }, ...items]);
+    void logActivityApi(role, event);
   }
   function changeRole(role: Role | null) {
-    if (role) log(role, "Signed in");
-    else if (activeRole) log(activeRole, "Signed out");
+    if (role) {
+      log(role, "Signed in");
+      setScreen("workspace");
+    } else if (activeRole) {
+      log(activeRole, "Signed out");
+      setScreen("login");
+    }
     setActiveRole(role);
     window.scrollTo(0, 0);
   }
@@ -1898,10 +1988,24 @@ export default function App() {
       log(locked.data.role as Role, `Locked after five failures · ${locked.id}`);
     }
   }
-  return activeRole ? (
+  if (screen === "landing") {
+    return (
+      <Suspense fallback={<p role="status" className="p-8 text-sm text-muted">Loading…</p>}>
+        <Landing
+          onSignIn={() => {
+            setScreen("login");
+            window.scrollTo(0, 0);
+          }}
+        />
+      </Suspense>
+    );
+  }
+  return activeRole && screen === "workspace" ? (
     <Workspace
       role={activeRole}
       account={account}
+      location={location}
+      setLocation={setLocation}
       ops={ops}
       setOps={setOps}
       denied={denied}
@@ -1921,11 +2025,16 @@ export default function App() {
       onExit={() => changeRole(null)}
     />
   ) : (
-    <Suspense fallback={<p role="status">Opening sign-in…</p>}>
+    <Suspense fallback={<p role="status" className="p-8 text-sm text-muted">Opening sign-in…</p>}>
       <Login
         users={db.Users}
-        onEnter={(role, email) => {
+        onBack={() => {
+          setScreen("landing");
+          window.scrollTo(0, 0);
+        }}
+        onEnter={(role, email, selectedLocation) => {
           setAccount(email);
+          setLocation(selectedLocation);
           changeRole(role);
         }}
         attempts={attempts}

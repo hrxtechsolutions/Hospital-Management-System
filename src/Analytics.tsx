@@ -2,7 +2,7 @@ import { useState } from "react";
 import { dateAt, dateLabel, money, summary, type Store, type Area } from "./hospital-demo";
 import { Icon, type IconName } from "./ui";
 
-const colors = ["#0F6CBD", "#0f998a", "#8658d2", "#df842c"];
+const colors = ["#1b4d3e", "#a84a28", "#6d5b4b", "#c98a3b"];
 function curve(points: number[][]) {
   return points
     .map(([x, y], i) => {
@@ -169,7 +169,7 @@ export default function Analytics({
               Outpatient visits
             </span>
             <span>
-              <i className="dot bg-[#0f998a]" />
+              <i className="dot bg-[#a84a28]" />
               Admissions
             </span>
           </div>
@@ -177,7 +177,7 @@ export default function Analytics({
             {[0, 1, 2, 3, 4].map((i) => (
               <div
                 key={i}
-                className="absolute w-full border-t border-dashed border-slate-200"
+                className="absolute w-full border-t border-dashed border-[#ded8cc]"
                 style={{ top: i * 25 + "%" }}
               >
                 <span className="absolute -top-2 -left-8 text-xs text-muted">
@@ -243,7 +243,7 @@ export default function Analytics({
             ))}
             {hover !== null && (
               <div
-                className="pointer-events-none absolute top-2 rounded-lg bg-slate-800 px-3 py-2 text-xs leading-5 text-white shadow"
+                className="pointer-events-none absolute top-2 rounded-lg bg-[#123128] px-3 py-2 text-xs leading-5 text-white shadow"
                 style={{ left: `clamp(0px,${(hover * 100) / (range - 1)}% - 65px,100% - 135px)` }}
               >
                 {dateLabel(data[hover].date)}
@@ -276,7 +276,7 @@ export default function Analytics({
           </div>
           <div
             className="relative mx-auto my-5 grid size-40 place-items-center rounded-full"
-            style={{ background: `conic-gradient(#0f6cbd 0 ${percent}%,#64c8bd ${percent}% 100%)` }}
+            style={{ background: `conic-gradient(#1b4d3e 0 ${percent}%,#d8a96c ${percent}% 100%)` }}
           >
             <div className="grid size-30 content-center rounded-full bg-white text-center">
               <strong className="text-3xl font-semibold tracking-tight">{percent}%</strong>
@@ -289,7 +289,7 @@ export default function Analytics({
               Occupied <b className="ml-1 text-base text-ink">{stats.occupied}</b>
             </div>
             <div>
-              <i className="dot bg-[#64c8bd]" />
+              <i className="dot bg-[#d8a96c]" />
               Available <b className="ml-1 text-base text-ink">{stats.vacant}</b>
             </div>
           </div>

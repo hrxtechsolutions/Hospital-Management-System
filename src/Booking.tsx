@@ -102,7 +102,7 @@ export default function Booking({
             ))}
           </div>
         ) : (
-          <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          <p role="status" className="rounded-lg bg-[#fbf1e2] p-3 text-sm text-[#7a4b10]">
             {worksOn(doctor.data.days, date) ? "No openings left." : "This doctor is off duty."}{" "}
             Choose another day.
           </p>

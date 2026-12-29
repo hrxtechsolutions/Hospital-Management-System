@@ -80,10 +80,10 @@ export function Calendar({
           return (
             <div
               key={d}
-              className={`min-w-0 rounded-lg border p-1 ${d === dateAt() ? "border-primary bg-blue-50" : "border-line"}`}
+              className={`min-w-0 rounded-lg border p-1 ${d === dateAt() ? "border-primary bg-primary-soft" : "border-line"}`}
             >
               <button
-                className="w-full rounded py-2 text-xs font-semibold hover:bg-slate-100"
+                className="w-full rounded py-2 text-xs font-semibold hover:bg-canvas"
                 aria-label={dateLabel(d)}
                 onClick={() => {
                   setMode("Day");
@@ -97,7 +97,7 @@ export function Calendar({
               </button>
               {mode === "Month" ? (
                 <button
-                  className="block w-full rounded bg-sky-50 py-1 text-xs text-primary"
+                  className="block w-full rounded bg-primary-soft py-1 text-xs text-primary"
                   onClick={() => {
                     setMode("Day");
                     setDay(d);
@@ -111,7 +111,7 @@ export function Calendar({
                   {list.slice(0, mode === "Day" ? list.length : 5).map((r) => (
                     <button
                       key={r.id}
-                      className="my-1 block w-full rounded-md bg-sky-50 p-2 text-left text-xs text-sky-900 hover:bg-sky-100"
+                      className="my-1 block w-full rounded-md bg-primary-soft p-2 text-left text-xs text-[#123128] hover:bg-[#d7e6df]"
                       onClick={() => open(r.id)}
                     >
                       <strong>{r.data.time}</strong> {nameOf(db, "Patients", r.data.patient)} ·{" "}
