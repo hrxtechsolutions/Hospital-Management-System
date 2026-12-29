@@ -1071,9 +1071,23 @@ function Workspace({
       ? (patientLabels[item as Area] ?? item)
       : item === "Lab"
         ? "Laboratory"
-        : item === "Activity"
-          ? "Activity"
-          : item;
+        : item === "Users"
+          ? "Staff & Logins"
+          : item === "Activity"
+            ? "History"
+            : item;
+
+  function tileIconTint(
+    item: Area | "Approvals" | "Departments" | "QR Booking" | "Files" | "Reports" | "Activity",
+  ): string {
+    if (item === "QR Booking" || item === "Billing" || item === "Reports") {
+      return "bg-[#f7ece7] text-[#a65536] group-hover:bg-[#b76e4e] group-hover:text-white";
+    }
+    if (item === "Approvals" || item === "Files" || item === "Activity") {
+      return "bg-[#f5ebd9] text-[#8c5a18] group-hover:bg-[#a45d19] group-hover:text-white";
+    }
+    return "bg-primary-soft text-primary group-hover:bg-primary group-hover:text-white";
+  }
 
   const canSeeReports = role === "Admin" || role === "Cashier";
   const canSeeActivity = role === "Admin";
@@ -1115,6 +1129,18 @@ function Workspace({
     const timer = setTimeout(() => setToast(""), 4000);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // Press Escape while inside a module to go straight back to the tile grid
+  useEffect(() => {
+    if (!section) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !detail && !form && !document.querySelector("dialog[open]")) {
+        selectSection(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [section, detail, form]);
 
   function notify(title: string, body: string) {
     setToast(body);
@@ -1295,7 +1321,7 @@ function Workspace({
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1140px] px-4 py-8 sm:px-6 sm:py-10">
+      <div className="mx-auto max-w-[1140px] px-4 py-10 sm:px-6 sm:py-12">
         {section === null ? (
           <div className="mx-auto grid max-w-[660px] gap-6">
             {/* Calm personalized header */}
@@ -1388,32 +1414,34 @@ function Workspace({
               return (
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5">
                   {filteredTabs.map((tab) => (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => selectSection(tab)}
-                      className="group flex aspect-[1.06/1] flex-col items-center justify-center gap-3 rounded-2xl border border-line bg-white p-5 text-center shadow-[0_3px_12px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-1 hover:border-primary/60 hover:shadow-[0_14px_28px_rgba(40,107,74,0.12)] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-                    >
-                      <span className="grid size-14 place-items-center rounded-2xl bg-primary-soft text-primary transition-all duration-150 group-hover:scale-105 group-hover:bg-primary group-hover:text-white">
-                        <Icon
-                          name={
-                            tab === "QR Booking"
-                              ? "calendar"
-                              : tab === "Approvals"
-                                ? "shield"
-                                : tab === "Departments"
-                                  ? "building"
-                                  : tab === "Files"
-                                    ? "file"
-                                    : pageIcon(tab)
-                          }
-                          size={28}
-                        />
-                      </span>
-                      <strong className="text-[15px] font-semibold leading-tight tracking-[-0.015em] text-ink">
-                        {label(tab)}
-                      </strong>
-                    </button>
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => selectSection(tab)}
+                        className="group flex aspect-[1.08/1] flex-col items-center justify-center gap-3.5 rounded-[20px] border border-line bg-white p-5 text-center shadow-[0_3px_12px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-1 hover:border-primary/50 hover:shadow-[0_14px_28px_rgba(40,107,74,0.11)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                      >
+                        <span
+                          className={`grid size-14 place-items-center rounded-2xl transition-all duration-150 group-hover:scale-105 ${tileIconTint(tab)}`}
+                        >
+                          <Icon
+                            name={
+                              tab === "QR Booking"
+                                ? "calendar"
+                                : tab === "Approvals"
+                                  ? "shield"
+                                  : tab === "Departments"
+                                    ? "building"
+                                    : tab === "Files"
+                                      ? "file"
+                                      : pageIcon(tab)
+                            }
+                            size={28}
+                          />
+                        </span>
+                        <strong className="text-[15px] font-semibold leading-tight tracking-[-0.015em] text-ink">
+                          {label(tab)}
+                        </strong>
+                      </button>
                   ))}
                 </div>
               );
