@@ -140,7 +140,7 @@ const pages: Record<
   },
   Reports: {
     icon: "chart",
-    description: "Review revenue and bed occupancy across the demo workspace.",
+    description: "Review revenue and bed occupancy across the hospital.",
     noun: "Operational summary",
   },
 };
@@ -976,6 +976,7 @@ function Workspace({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   const [doctorFilter, setDoctorFilter] = useState("");
+  const [deptFilter, setDeptFilter] = useState("");
   const [segment, setSegment] = useState("");
   const [view, setView] = useState<"List" | "Calendar" | "Board">("List");
   const [detail, setDetail] = useState<string | null>(null);
@@ -1041,18 +1042,40 @@ function Workspace({
         Number(b.data.status === "Confirmed") - Number(a.data.status === "Confirmed") ||
         (a.data.date + a.data.time).localeCompare(b.data.date + b.data.time),
     );
-  const filtered = ordered.filter(
-    (row) =>
-      (!filter || statusFor(row) === filter) &&
-      (!doctorFilter ||
-        area !== "Appointments" ||
-        row.data.doctor === doctorFilter) &&
-      (!query.trim() ||
-        [row.id, row.name, statusFor(row), ...describe(db, area!, row).map(([, v]) => v)]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.trim().toLowerCase())),
-  );
+  const specialties = [...new Set(db.Doctors.map((d) => d.data.specialty).filter(Boolean))];
+  const doctorIdsInDept = (dept: string) =>
+    new Set(
+      db.Doctors.filter((d) =>
+        (d.data.specialty ?? "").toLowerCase().includes(dept.toLowerCase()),
+      ).map((d) => d.id),
+    );
+  const patientIdsInDept = (dept: string) => {
+    const docs = doctorIdsInDept(dept);
+    return new Set(
+      db.Appointments.filter((a) => docs.has(a.data.doctor)).map((a) => a.data.patient),
+    );
+  };
+
+  const filtered = ordered.filter((row) => {
+    if (filter && statusFor(row) !== filter) return false;
+    if (doctorFilter && area === "Appointments" && row.data.doctor !== doctorFilter) return false;
+    if (deptFilter) {
+      if (area === "Doctors" && !doctorIdsInDept(deptFilter).has(row.id)) return false;
+      if (area === "Appointments" && !doctorIdsInDept(deptFilter).has(row.data.doctor))
+        return false;
+      if (area === "Patients" && !patientIdsInDept(deptFilter).has(row.id)) return false;
+    }
+    if (
+      query.trim() &&
+      ![row.id, row.name, statusFor(row), ...describe(db, area!, row).map(([, v]) => v)]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase())
+    ) {
+      return false;
+    }
+    return true;
+  });
   const detailRow = rows.find((row) => row.id === detail);
   const since = dateAt(1 - days);
   const stats = summary({ ...db, Billing: db.Billing.filter((row) => row.data.date >= since) });
@@ -1150,11 +1173,14 @@ function Workspace({
 
   function selectSection(
     next: Area | "Approvals" | "Departments" | "QR Booking" | "Files" | "Reports" | "Activity" | null,
+    keepDept?: string,
   ) {
     setSection(next);
     setView(next === "Admissions" ? "Board" : "List");
     setSegment("");
     setFilter("");
+    setDoctorFilter("");
+    setDeptFilter(keepDept ?? "");
     setQuery("");
     setDetail(null);
     window.scrollTo(0, 0);
@@ -1628,7 +1654,18 @@ function Workspace({
             ) : section === "Departments" ? (
               <DepartmentsPanel
                 role={role}
-                onOpenModule={(mod) => selectSection(mod)}
+                onOpenModule={(mod, deptName) => {
+                  const matched = deptName
+                    ? specialties.find((s) =>
+                        s.toLowerCase().includes(deptName.toLowerCase()) ||
+                        deptName.toLowerCase().includes(s.toLowerCase()),
+                      )
+                    : undefined;
+                  selectSection(mod, matched);
+                  if (deptName && !matched) {
+                    setToast(`Opened ${mod} for ${deptName}.`);
+                  }
+                }}
                 onRequestApproval={(dept) => {
                   const today = new Date().toLocaleDateString("en-US", {
                     month: "short",
@@ -1792,6 +1829,21 @@ function Workspace({
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                       />
+                      {["Appointments", "Doctors", "Patients"].includes(area) && !patient && (
+                        <select
+                          className="mini"
+                          aria-label="Filter by department"
+                          value={deptFilter}
+                          onChange={(e) => setDeptFilter(e.target.value)}
+                        >
+                          <option value="">All departments</option>
+                          {specialties.map((spec) => (
+                            <option key={spec} value={spec}>
+                              {spec}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {area === "Appointments" && !patient && (
                         <select
                           className="mini"

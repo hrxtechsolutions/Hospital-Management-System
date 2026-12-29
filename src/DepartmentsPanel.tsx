@@ -10,7 +10,7 @@ export default function DepartmentsPanel({
   onRequestApproval,
 }: {
   role: Role;
-  onOpenModule: (module: Area | "Approvals" | "Files" | "Reports") => void;
+  onOpenModule: (module: Area | "Approvals" | "Files" | "Reports", departmentName?: string) => void;
   onRequestApproval: (dept: Department) => void;
 }) {
   const [selectedCategory, setSelectedCategory] = useState<number>(0);
@@ -140,7 +140,7 @@ export default function DepartmentsPanel({
                   type="button"
                   className="btn action !min-h-11"
                   onClick={() => {
-                    onOpenModule(active.moduleLink!);
+                    onOpenModule(active.moduleLink!, active.name);
                     setActive(null);
                   }}
                 >
