@@ -1080,7 +1080,7 @@ function Workspace({
   const canSeeFiles = !patient;
   const canSeeApprovals = !patient;
   const canSeeDepartments = !patient;
-  const canSeeQrBooking = ["Patient", "Reception", "Doctor", "Admin"].includes(role);
+  const canSeeQrBooking = ["Patient", "Reception", "Doctor"].includes(role);
   const tabs: (
     | Area
     | "Approvals"
