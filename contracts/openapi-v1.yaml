@@ -1,0 +1,256 @@
+openapi: 3.1.0
+info:
+  title: niramio HMS Modular Monolith API
+  version: 1.0.0
+  description: |
+    Frozen API v1 contract, error envelope, and metadata endpoints for the
+    niramio Hospital Management System (D1–D5 modular monolith).
+
+    Legacy `/api/*` endpoints remain active for backward compatibility with
+    the current frontend during the transition to `/api/v1/*`.
+servers:
+  - url: http://localhost:3001
+    description: Local Express API server
+tags:
+  - name: Meta
+    description: D1 frozen contract, route registry manifest, and ownership metadata
+  - name: Legacy
+    description: Existing `/api/*` endpoints preserved unchanged for compatibility
+paths:
+  /api/v1/meta/health:
+    get:
+      tags: [Meta]
+      summary: API v1 health check using standard response envelope
+      responses:
+        "200":
+          description: Service and database health status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiSuccessResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/meta/routes:
+    get:
+      tags: [Meta]
+      summary: Registered modular route manifest (D1–D5)
+      responses:
+        "200":
+          description: List of registered modules, base paths, owned tables, and events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiSuccessResponse"
+  /api/v1/meta/ownership:
+    get:
+      tags: [Meta]
+      summary: Frozen entity and table ownership matrix for D1–D5
+      responses:
+        "200":
+          description: Canonical table-to-domain ownership rules
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiSuccessResponse"
+  /api/health:
+    get:
+      tags: [Legacy]
+      summary: Legacy health and row counts
+      responses:
+        "200":
+          description: Health status with Neon Postgres counts
+  /api/bootstrap:
+    get:
+      tags: [Legacy]
+      summary: Legacy bootstrap payload (also purges expired files > 180 days)
+      responses:
+        "200":
+          description: Full bootstrap snapshot
+  /api/events:
+    get:
+      tags: [Legacy]
+      summary: Server-Sent Events (SSE) stream for live updates
+      responses:
+        "200":
+          description: text/event-stream emitting `connected`, `update`, and `domain-event`
+  /api/departments/{id}/status:
+    patch:
+      tags: [Legacy]
+      summary: Update department status (Owner D5)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated department record
+        "404":
+          description: Department not found
+  /api/approvals:
+    post:
+      tags: [Legacy]
+      summary: Create approval request (Owner D5)
+      responses:
+        "200":
+          description: Approval created
+  /api/approvals/{id}:
+    patch:
+      tags: [Legacy]
+      summary: Approve or send back an approval request (Owner D5)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Approval updated
+  /api/files:
+    post:
+      tags: [Legacy]
+      summary: Upload file metadata and optional base64 content (Owner D5, 180-day expiry)
+      responses:
+        "200":
+          description: Stored file metadata
+  /api/files/{id}/download:
+    get:
+      tags: [Legacy]
+      summary: Download stored file binary (Owner D5)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Raw file stream
+        "404":
+          description: File content not stored
+  /api/files/{id}:
+    delete:
+      tags: [Legacy]
+      summary: Delete stored file (Owner D5)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: File deleted
+  /api/files/cleanup:
+    post:
+      tags: [Legacy]
+      summary: Delete expired files older than 180 days (Owner D5)
+      responses:
+        "200":
+          description: Cleanup summary
+  /api/qr-bookings:
+    post:
+      tags: [Legacy]
+      summary: Atomic QR booking transaction creating patient, login, appointment, and bill (Owner D2)
+      responses:
+        "200":
+          description: Created IDs (`patientId`, `userId`, `billId`)
+  /api/activity:
+    post:
+      tags: [Legacy]
+      summary: Append operational audit event (Owner D1)
+      responses:
+        "200":
+          description: Activity logged
+components:
+  schemas:
+    ApiErrorCode:
+      type: string
+      enum:
+        - VALIDATION_ERROR
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - CONFLICT
+        - UNPROCESSABLE_ENTITY
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - SERVICE_UNAVAILABLE
+    ApiSuccessResponse:
+      type: object
+      required: [ok, requestId, data]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        requestId:
+          type: string
+        data:
+          type: object
+        meta:
+          type: object
+          additionalProperties: true
+    ApiErrorResponse:
+      type: object
+      required: [ok, requestId, error]
+      properties:
+        ok:
+          type: boolean
+          const: false
+        requestId:
+          type: string
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              $ref: "#/components/schemas/ApiErrorCode"
+            message:
+              type: string
+            details:
+              oneOf:
+                - type: object
+                - type: array
+    EventEnvelope:
+      type: object
+      required: [eventId, eventType, version, occurredAt, source, payload]
+      properties:
+        eventId:
+          type: string
+        eventType:
+          type: string
+        version:
+          type: string
+          const: "1.0"
+        occurredAt:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [D1, D2, D3, D4, D5, system]
+        entityId:
+          type: string
+        requestId:
+          type: string
+        actor:
+          type: object
+          required: [role]
+          properties:
+            userId:
+              type: string
+            role:
+              type: string
+            location:
+              type: string
+        payload:
+          type: object
+          additionalProperties: true
+  responses:
+    InternalError:
+      description: Unexpected server error using standard API v1 error envelope
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"

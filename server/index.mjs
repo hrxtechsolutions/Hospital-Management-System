@@ -4,14 +4,18 @@ import cors from "cors";
 import crypto from "node:crypto";
 import pg from "pg";
 import { createD2Router } from "./d2-patient-opd.mjs";
+import { requestIdMiddleware, sendSuccess, sendError, errorHandler } from "./core/http.mjs";
+import { createEventEnvelope } from "./core/events.mjs";
+import { createRouteRegistry } from "./core/route-registry.mjs";
+import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
 const app = express();
 const PORT = Number(process.env.API_PORT || 3001);
 
 app.use(cors());
+app.use(requestIdMiddleware);
 app.use(express.json({ limit: "12mb" }));
-app.use("/api", createD2Router(pool, broadcast));
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -30,6 +34,16 @@ function broadcast(event, payload = {}) {
     }
   }
 }
+
+// Emits a frozen v1.0 EventEnvelope on the `domain-event` SSE channel
+function broadcastDomainEvent(options) {
+  const envelope = createEventEnvelope(options);
+  broadcast("domain-event", envelope);
+  return envelope;
+}
+
+// Mount D2 Patient, MRN, OPD Queue, Encounters & Portal routes after pool/broadcast init
+app.use("/api", createD2Router(pool, broadcast));
 
 function hashPassword(pw) {
   return crypto.createHash("sha256").update(`carepoint:${pw}`).digest("hex");
@@ -307,6 +321,48 @@ app.post("/api/activity", async (req, res) => {
     res.status(500).json({ ok: false, error: err.message });
   }
 });
+
+// Modular API v1 Route Registry (additive — legacy /api/* endpoints remain unchanged)
+const registry = createRouteRegistry();
+
+registry.register(
+  {
+    id: "platform-meta",
+    name: "Platform Metadata & Contract Registry",
+    owner: "D1",
+    version: "1.0.0",
+    basePath: "/api/v1/meta",
+    ownedTables: ["schema_migrations", "users", "locations", "activity_logs"],
+    emittedEvents: ["platform.activity.logged"],
+    dependencies: [],
+    routes: [
+      { method: "GET", path: "/health", summary: "API v1 health check (standard envelope)" },
+      { method: "GET", path: "/routes", summary: "Registered modular route manifest" },
+      { method: "GET", path: "/ownership", summary: "Frozen D1-D5 entity ownership matrix" },
+    ],
+  },
+  (router) => {
+    router.get("/health", async (_req, res) => {
+      try {
+        const result = await pool.query(`SELECT 1 AS alive`);
+        return sendSuccess(res, { status: "healthy", database: "neon-postgres", alive: result.rows[0].alive === 1 });
+      } catch (err) {
+        return sendError(res, "SERVICE_UNAVAILABLE", err.message);
+      }
+    });
+
+    router.get("/routes", (_req, res) => {
+      return sendSuccess(res, registry.getManifest());
+    });
+
+    router.get("/ownership", (_req, res) => {
+      return sendSuccess(res, { domains: DOMAINS, tables: ENTITY_OWNERSHIP });
+    });
+  },
+);
+
+registry.mount(app);
+app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`CarePoint Neon API running on http://localhost:${PORT}`);
