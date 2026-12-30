@@ -4,6 +4,10 @@ import ApprovalsPanel from "./ApprovalsPanel";
 import DepartmentsPanel from "./DepartmentsPanel";
 import QrBookingPanel from "./QrBookingPanel";
 import TileArt from "./TileArt";
+import { D2PatientWorkspace } from "./components/D2PatientWorkspace";
+import { D2OpdWorkspace } from "./components/D2OpdWorkspace";
+import { D2PatientPortal } from "./components/D2PatientPortal";
+import type { D2ActorHeaders } from "./api/d2";
 import {
   notificationPermission,
   requestNotificationPermission,
@@ -1087,6 +1091,16 @@ function Workspace({
   const person = patient
     ? db.Patients[0].name
     : (db.Users.find((u) => u.data.email === account)?.name ?? role);
+  const authPatient = patient
+    ? db.Patients.find((p) => p.data.email === account) ?? db.Patients[0]
+    : undefined;
+  const d2Actor: D2ActorHeaders = {
+    role,
+    userId: db.Users.find((u) => u.data.email === account)?.id ?? "USR-DEMO",
+    hospitalId: "HOSP-001",
+    branchId: location,
+    patientId: authPatient?.id,
+  };
   const initials = person
     .split(" ")
     .slice(0, 2)
@@ -1482,6 +1496,11 @@ function Workspace({
                 </div>
               );
             })()}
+            {patient && (
+              <div className="mt-6 overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(37,42,38,0.05)]">
+                <D2PatientPortal actor={d2Actor} />
+              </div>
+            )}
           </div>
         ) : (
           <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(37,42,38,0.05)]">
@@ -1736,7 +1755,9 @@ function Workspace({
                 }}
               />
             ) : section === "Operations" ? (
-              activeDesk ? (
+              activeDesk === "Visit queue" ? (
+                <D2OpdWorkspace actor={d2Actor} doctors={db.Doctors} />
+              ) : activeDesk ? (
                 <div className="p-4 sm:p-6">
                   <input
                     className={`${inputClass} mb-4 max-w-xs`}
@@ -1894,6 +1915,8 @@ function Workspace({
                   <li className="hidden p-5 text-sm text-muted only:block">No activity yet.</li>
                 </ol>
               </div>
+            ) : area === "Patients" ? (
+              <D2PatientWorkspace actor={d2Actor} />
             ) : (
               area && (
                 <>

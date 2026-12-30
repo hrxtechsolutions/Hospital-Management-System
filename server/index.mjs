@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import crypto from "node:crypto";
 import pg from "pg";
+import { createD2Router } from "./d2-patient-opd.mjs";
 
 const { Pool } = pg;
 const app = express();
@@ -10,6 +11,7 @@ const PORT = Number(process.env.API_PORT || 3001);
 
 app.use(cors());
 app.use(express.json({ limit: "12mb" }));
+app.use("/api", createD2Router(pool, broadcast));
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
