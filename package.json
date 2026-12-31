@@ -8,6 +8,7 @@
     "server": "node server/index.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "db:seed": "node server/seed.mjs",
+    "db:seed:dev": "node server/seed-dev.mjs",
     "test": "node --test tests/*.mjs",
     "build": "vite build",
     "preview": "vite preview",

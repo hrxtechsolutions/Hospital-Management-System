@@ -956,33 +956,19 @@ function Workspace({
     "Users",
   ];
   const allowedAreas = coreAreas.filter((a) => role === "Admin" || roles[a].includes(role));
-  const defaultArea: Area = allowedAreas.includes(
-    (
-      {
-        Admin: "Appointments",
-        Doctor: "Appointments",
-        Reception: "Appointments",
-        Nurse: "Nursing",
-        Lab: "Lab",
-        Pharmacy: "Pharmacy",
-        Cashier: "Billing",
-        Patient: "Appointments",
-      } as const
-    )[role],
-  )
-    ? (
-        {
-          Admin: "Appointments",
-          Doctor: "Appointments",
-          Reception: "Appointments",
-          Nurse: "Nursing",
-          Lab: "Lab",
-          Pharmacy: "Pharmacy",
-          Cashier: "Billing",
-          Patient: "Appointments",
-        } as const
-      )[role]
-    : allowedAreas[0];
+  const preferredAreas: Partial<Record<Role, Area>> = {
+    Admin: "Appointments",
+    Doctor: "Appointments",
+    Reception: "Appointments",
+    Nurse: "Nursing",
+    Lab: "Lab",
+    Pharmacy: "Pharmacy",
+    Cashier: "Billing",
+    Patient: "Appointments",
+  };
+  const preferred = preferredAreas[role];
+  const defaultArea: Area =
+    preferred && allowedAreas.includes(preferred) ? preferred : (allowedAreas[0] ?? "Appointments");
 
   const [section, setSection] = useState<
     Area | "Approvals" | "Departments" | "Operations" | "QR Booking" | "Files" | "Reports" | "Activity" | null
