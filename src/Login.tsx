@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Brand, Icon } from "./ui";
-import { demoEmail, demoPassword, demoRoles, signIn, type Role } from "./demo-auth";
-import { loginD5Session } from "./api/d5";
+import { demoEmail, demoPassword, demoRoles, type Role } from "./demo-auth";
 import type { Entry } from "./hospital-demo";
 
 import { LOCATIONS_BY_ROLE } from "./contracts/access";
@@ -47,38 +46,64 @@ export default function Login({
   const [error, setError] = useState("");
   const [showDemo, setShowDemo] = useState(false);
 
-  // Step 2 state (shown only after valid email + password confirmation)
+  // Step 2 state (shown only after real-time server verification)
   const [verified, setVerified] = useState<{ role: Role; email: string } | null>(null);
   const [location, setLocation] = useState<string>("Administration Office");
   const [locationQuery, setLocationQuery] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const locked = (attempts[email.trim().toLowerCase()] ?? 0) >= 5;
 
-  function submitCredentials(event: FormEvent<HTMLFormElement>) {
+  async function submitCredentials(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanEmail = email.trim().toLowerCase();
-    const result = signIn(cleanEmail, password, attempts, users);
-    if (!result.ok) {
-      setAttempts(result.attempts);
-      setError(result.message);
+    if (!cleanEmail || !password) {
+      setError("Email and password are required.");
+      return;
+    }
+    if (locked) {
+      setError("Too many failed attempts. Account temporarily locked for this session.");
       return;
     }
 
-    setAttempts({ ...attempts, [cleanEmail]: 0 });
-    const roleLocations = locationsByRole[result.role];
-
-    // If only one location applies (e.g. Patient), proceed directly
-    if (roleLocations.length === 1) {
-      void loginD5Session(cleanEmail, result.role, password);
-      return onEnter(result.role, cleanEmail, roleLocations[0]);
-    }
-
-    void loginD5Session(cleanEmail, result.role, password);
-
-    setLocation(roleLocations[0]);
-    setLocationQuery("");
-    setVerified({ role: result.role, email: cleanEmail });
+    setSubmitting(true);
     setError("");
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email: cleanEmail, password }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data?.ok || !data?.role) {
+        const nextAttempts = {
+          ...attempts,
+          [cleanEmail]: (attempts[cleanEmail] ?? 0) + 1,
+        };
+        setAttempts(nextAttempts);
+        setError(data?.error || "Invalid email or password.");
+        return;
+      }
+
+      const serverRole = data.role as Role;
+      setAttempts({ ...attempts, [cleanEmail]: 0 });
+      const roleLocations = locationsByRole[serverRole] ?? ["Administration Office"];
+
+      if (roleLocations.length === 1) {
+        return onEnter(serverRole, cleanEmail, roleLocations[0]);
+      }
+
+      setLocation(roleLocations[0]);
+      setLocationQuery("");
+      setVerified({ role: serverRole, email: cleanEmail });
+      setError("");
+    } catch {
+      setError("Cannot reach login server. Please make sure the API server is running.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   function submitLocation(event: FormEvent<HTMLFormElement>) {
@@ -179,10 +204,10 @@ export default function Login({
                     <span className="hidden sm:block" />
                     <button
                       type="submit"
-                      disabled={locked}
+                      disabled={locked || submitting}
                       className="flex min-h-11 w-full items-center justify-center rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-[#5e6e67]"
                     >
-                      Login
+                      {submitting ? "Signing in…" : "Login"}
                     </button>
                   </div>
 

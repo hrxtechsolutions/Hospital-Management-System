@@ -8,6 +8,12 @@ import { createD2Router } from "./d2-patient-opd.mjs";
 import { requestIdMiddleware, sendSuccess, sendError, errorHandler } from "./core/http.mjs";
 import { createEventEnvelope } from "./core/events.mjs";
 import { createRouteRegistry } from "./core/route-registry.mjs";
+import {
+  hashPasswordScrypt,
+  verifyPassword,
+  signSessionToken as signToken,
+  verifySessionToken as verifyToken,
+} from "./core/auth.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -24,28 +30,16 @@ const pool = new Pool({
 });
 
 const SESSION_SECRET = process.env.HMS_SESSION_SECRET || "niramio-dev-session-secret-change-in-prod";
+if (process.env.NODE_ENV === "production" && !process.env.HMS_SESSION_SECRET) {
+  console.warn("WARNING: HMS_SESSION_SECRET is not set in production environment.");
+}
 
 function signSessionToken(payload) {
-  const data = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(data).digest("base64url");
-  return `${data}.${sig}`;
+  return signToken(payload, SESSION_SECRET);
 }
 
 export function verifySessionToken(cookieHeader) {
-  if (!cookieHeader) return null;
-  const match = cookieHeader.match(/(?:^|;\s*)hms_session=([^;]+)/);
-  if (!match) return null;
-  const [data, sig] = match[1].split(".");
-  if (!data || !sig) return null;
-  const expected = crypto.createHmac("sha256", SESSION_SECRET).update(data).digest("base64url");
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expected);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
-  try {
-    return JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
+  return verifyToken(cookieHeader, SESSION_SECRET);
 }
 
 // Simple SSE hub for real-time updates across connected browser tabs
@@ -72,7 +66,7 @@ function broadcastDomainEvent(options) {
 app.use("/api", createD2Router(pool, broadcast));
 
 function hashPassword(pw) {
-  return crypto.createHash("sha256").update(`carepoint:${pw}`).digest("hex");
+  return hashPasswordScrypt(pw);
 }
 
 app.get("/api/events", (req, res) => {
@@ -390,37 +384,87 @@ registry.register(
 registry.mount(app);
 
 app.post("/api/auth/login", async (req, res) => {
-  const { email, role, password } = req.body || {};
-  if (!email || !role || !password) {
-    return res.status(400).json({ ok: false, error: "email, role, and password are required" });
+  const { email, password } = req.body || {};
+  if (!email || !password) {
+    return res.status(400).json({ ok: false, error: "Email and password are required." });
   }
   const cleanEmail = String(email).trim().toLowerCase();
+  const plainPassword = String(password);
   try {
-    const userRes = await pool.query(`SELECT id, role, password_hash, status FROM users WHERE email = $1`, [cleanEmail]);
-    if (userRes.rowCount > 0) {
-      const u = userRes.rows[0];
-      if (u.status === "Locked") return res.status(403).json({ ok: false, error: "Account locked" });
-      if (u.password_hash !== hashPassword(String(password))) {
-        return res.status(401).json({ ok: false, error: "Invalid credentials" });
-      }
-    } else if (String(password) !== "CarePointDemo!") {
-      return res.status(401).json({ ok: false, error: "Invalid credentials" });
+    const userRes = await pool.query(
+      `SELECT id, name, email, role, password_hash, status FROM users WHERE LOWER(email) = $1 LIMIT 1`,
+      [cleanEmail],
+    );
+    if (userRes.rowCount === 0) {
+      return res.status(401).json({ ok: false, error: "Invalid email or password." });
+    }
+    const u = userRes.rows[0];
+    if (u.status === "Locked" || u.status === "Inactive") {
+      return res.status(403).json({ ok: false, error: "This account is locked. Contact your administrator." });
+    }
+    const check = verifyPassword(plainPassword, u.password_hash);
+    if (!check.valid) {
+      return res.status(401).json({ ok: false, error: "Invalid email or password." });
+    }
+    // Transparently upgrade legacy SHA-256 demo hashes to salted scrypt
+    if (check.needsRehash) {
+      const upgradedHash = hashPasswordScrypt(plainPassword);
+      await pool.query(`UPDATE users SET password_hash = $1, updated_at = NOW(), updated_by = 'auth-upgrade' WHERE id = $2`, [
+        upgradedHash,
+        u.id,
+      ]);
     }
     const csrfToken = crypto.randomBytes(24).toString("hex");
-    const token = signSessionToken({ email: cleanEmail, role: String(role).trim(), csrf: csrfToken, iat: Date.now(), exp: Date.now() + 8 * 3600 * 1000 });
+    const token = signSessionToken({
+      userId: u.id,
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      csrf: csrfToken,
+      iat: Date.now(),
+      exp: Date.now() + 8 * 3600 * 1000,
+    });
     const secureFlag = process.env.NODE_ENV === "production" ? "; Secure" : "";
     res.setHeader("Set-Cookie", [
       `hms_session=${token}; HttpOnly; Path=/; SameSite=Lax${secureFlag}`,
       `hms_csrf=${csrfToken}; Path=/; SameSite=Lax${secureFlag}`,
     ]);
-    res.json({ ok: true, role, csrfToken });
+    await pool.query(
+      `INSERT INTO activity_logs (role, event) VALUES ($1, $2)`,
+      [u.role, `Signed in · ${u.email}`],
+    );
+    res.json({
+      ok: true,
+      role: u.role,
+      user: { id: u.id, name: u.name, email: u.email, role: u.role },
+      csrfToken,
+    });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
 });
 
+app.get("/api/auth/me", (req, res) => {
+  const session = verifySessionToken(req.headers.cookie);
+  if (!session) {
+    return res.status(401).json({ ok: false, error: "Not authenticated." });
+  }
+  return res.json({
+    ok: true,
+    user: {
+      id: session.userId,
+      name: session.name,
+      email: session.email,
+      role: session.role,
+    },
+  });
+});
+
 app.post("/api/auth/logout", (_req, res) => {
-  res.setHeader("Set-Cookie", "hms_session=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax");
+  res.setHeader("Set-Cookie", [
+    "hms_session=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax",
+    "hms_csrf=; Path=/; Max-Age=0; SameSite=Lax",
+  ]);
   res.json({ ok: true });
 });
 
