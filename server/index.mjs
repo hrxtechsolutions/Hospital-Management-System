@@ -38,7 +38,9 @@ export function verifySessionToken(cookieHeader) {
   const [data, sig] = match[1].split(".");
   if (!data || !sig) return null;
   const expected = crypto.createHmac("sha256", SESSION_SECRET).update(data).digest("base64url");
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
   try {
     return JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
   } catch {
@@ -386,7 +388,6 @@ registry.register(
 );
 
 registry.mount(app);
-app.use(errorHandler);
 
 app.post("/api/auth/login", async (req, res) => {
   const { email, role, password } = req.body || {};
@@ -424,6 +425,8 @@ app.post("/api/auth/logout", (_req, res) => {
 });
 
 app.use("/api/d5", createD5Router(pool, broadcast, verifySessionToken));
+
+app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`CarePoint Neon API running on http://localhost:${PORT}`);

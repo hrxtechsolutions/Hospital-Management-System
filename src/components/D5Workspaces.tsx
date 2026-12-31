@@ -213,7 +213,7 @@ export function D5RoleWorkspace({ role, location }: { role: Role; location: stri
                     <div className="text-xs text-ink-soft">{String(item.department || item.location || item.ward || item.patient_id || "")}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Badge tone="good">{status}</Badge>
+                    <Badge value={status} />
                     {activeEndpoint?.patch && status !== "Completed" && status !== "Settled" && (
                       <button type="button" onClick={() => void markCompleted(id)} className="btn text-xs">
                         Complete
@@ -252,7 +252,7 @@ export function EnhancedCashierPanel({ role }: { role: Role }) {
     <div className="mb-4 rounded-xl border border-line bg-white p-4">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-sm font-semibold text-ink">D5 Enhanced Cashier · Payment Collection & Finance Sync</h3>
-        <Badge tone="good">Cash · UPI · Card · Online</Badge>
+        <Badge value="Cash · UPI · Card · Online" />
       </div>
       <form onSubmit={handleCollect} className="flex flex-wrap items-center gap-2">
         <input type="text" value={billId} onChange={(e) => setBillId(e.target.value)} placeholder="Invoice / Bill ID" className="rounded-lg border border-line px-3 py-1.5 text-sm" />
