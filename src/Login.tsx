@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Brand, Icon } from "./ui";
-import { demoEmail, demoPassword, demoRoles, type Role } from "./demo-auth";
+import type { Role } from "./demo-auth";
 import type { Entry } from "./hospital-demo";
 
 import { LOCATIONS_BY_ROLE } from "./contracts/access";
@@ -44,7 +44,6 @@ export default function Login({
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState("");
-  const [showDemo, setShowDemo] = useState(false);
 
   // Step 2 state (shown only after real-time server verification)
   const [verified, setVerified] = useState<{ role: Role; email: string } | null>(null);
@@ -110,13 +109,6 @@ export default function Login({
     event.preventDefault();
     if (!verified) return;
     onEnter(verified.role, verified.email, location);
-  }
-
-  function fillDemo(role: Role) {
-    setEmail(demoEmail(role));
-    setPassword(demoPassword);
-    setVisible(false);
-    setError("");
   }
 
   const allowedLocations = verified ? locationsByRole[verified.role] : [];
@@ -196,7 +188,7 @@ export default function Login({
                       role="alert"
                       className="rounded-lg bg-[#faeae9] px-3 py-2 text-sm text-[#b33d37]"
                     >
-                      {error || "This demo account is locked for this page session."}
+                      {error || "This account is locked for this page session."}
                     </p>
                   )}
 
@@ -209,32 +201,6 @@ export default function Login({
                     >
                       {submitting ? "Signing in…" : "Login"}
                     </button>
-                  </div>
-
-                  <div className="border-t border-line pt-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowDemo((open) => !open)}
-                      className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg text-xs font-semibold text-primary hover:bg-primary-soft"
-                    >
-                      {showDemo ? "Hide demo accounts" : "Fill demo credentials"}
-                      <Icon name="down" size={14} />
-                    </button>
-
-                    {showDemo && (
-                      <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-                        {demoRoles.map((role) => (
-                          <button
-                            type="button"
-                            key={role}
-                            onClick={() => fillDemo(role)}
-                            className="rounded-lg border border-line px-2.5 py-2 text-xs font-semibold text-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
-                          >
-                            {role}
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 </form>
               </>
