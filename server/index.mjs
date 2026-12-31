@@ -4,6 +4,7 @@ import cors from "cors";
 import crypto from "node:crypto";
 import pg from "pg";
 import { createD5Router } from "./d5-routes.mjs";
+import { createD501Router } from "./d5-01-routes.mjs";
 import { createD2Router } from "./d2-patient-opd.mjs";
 import { requestIdMiddleware, sendSuccess, sendError, errorHandler } from "./core/http.mjs";
 import { createEventEnvelope } from "./core/events.mjs";
@@ -21,6 +22,10 @@ app.use(express.json({ limit: "12mb" }));
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
+});
+
+pool.on("error", (err) => {
+  console.error("PG pool idle error (handled):", err.message);
 });
 
 const SESSION_SECRET = process.env.HMS_SESSION_SECRET || "niramio-dev-session-secret-change-in-prod";
@@ -424,6 +429,7 @@ app.post("/api/auth/logout", (_req, res) => {
 });
 
 app.use("/api/d5", createD5Router(pool, broadcast, verifySessionToken));
+app.use("/api/d5/v1", createD501Router(pool, verifySessionToken));
 
 app.listen(PORT, () => {
   console.log(`CarePoint Neon API running on http://localhost:${PORT}`);

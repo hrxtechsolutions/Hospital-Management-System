@@ -1000,6 +1000,21 @@ function Workspace({
   const [detail, setDetail] = useState<string | null>(null);
   const [form, setForm] = useState<{ action: Action; row?: Entry } | null>(null);
   const [toast, setToast] = useState("");
+  const [d5ActiveHash, setD5ActiveHash] = useState(() =>
+    typeof window !== "undefined" && /^#\/d5\/[a-z-]+$/.test(window.location.hash) ? window.location.hash : "",
+  );
+
+  useEffect(() => {
+    const syncD5Hash = () => {
+      setD5ActiveHash(/^#\/d5\/[a-z-]+$/.test(window.location.hash) ? window.location.hash : "");
+    };
+    window.addEventListener("hashchange", syncD5Hash);
+    window.addEventListener("popstate", syncD5Hash);
+    return () => {
+      window.removeEventListener("hashchange", syncD5Hash);
+      window.removeEventListener("popstate", syncD5Hash);
+    };
+  }, []);
   const [days, setDays] = useState(30);
   const [files, setFiles] = useState<(StoredFile & { hasContent?: boolean })[]>(
     () => pruneExpiredFiles(seedFiles()).active,
@@ -1412,7 +1427,9 @@ function Workspace({
       </header>
 
       <div className="mx-auto max-w-[1140px] px-4 py-5 sm:px-6 sm:py-6">
-        {section === null ? (
+        {d5ActiveHash && ["Finance", "Insurance", "Dietitian", "Kitchen", "Housekeeping", "Laundry", "Maintenance", "Security", "Logistics"].includes(role) ? (
+          <D5RoleWorkspace role={role} location={location} />
+        ) : section === null ? (
           <div className="mx-auto grid max-w-[900px] gap-4">
             {/* Calm personalized header */}
             <div className="grid justify-items-center gap-1.5 text-center">
@@ -1518,6 +1535,16 @@ function Workspace({
             {patient && (
               <div className="mt-6 overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(37,42,38,0.05)]">
                 <D2PatientPortal actor={d2Actor} />
+              </div>
+            )}
+            {["Finance", "Insurance", "Dietitian", "Kitchen", "Housekeeping", "Laundry", "Maintenance", "Security", "Logistics"].includes(role) && (
+              <div className="mt-6">
+                <D5RoleWorkspace role={role} location={location} />
+              </div>
+            )}
+            {role === "Cashier" && (
+              <div className="mt-6">
+                <EnhancedCashierPanel role={role} />
               </div>
             )}
           </div>

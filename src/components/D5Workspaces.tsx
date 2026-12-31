@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Role } from "../demo-auth";
-import { Badge } from "../ui";
+import { Badge, Icon } from "../ui";
+import TileArt from "../TileArt";
 import { postD5Payment, getCsrfToken } from "../api/d5";
+import {
+  D5V1TariffsPanel,
+  D5V1ChargesInvoicesPanel,
+  D5V1PayersClearancePanel,
+  D5V1PaymentsLedgerPanel,
+  D5V1OpsExtraPanel,
+} from "./D5V1Panels";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -44,7 +52,35 @@ function buildPayload(role: string, title: string, subtitle: string, location: s
 
 export function D5RoleWorkspace({ role, location }: { role: Role; location: string }) {
   const cfg = ROLE_ENDPOINT[role];
-  const [tab, setTab] = useState<"primary" | "waste" | "assets">("primary");
+  type D5Tab = "tiles" | "primary" | "waste" | "assets" | "tariffs" | "charges" | "payers" | "ledger" | "ops-extra";
+  const validTabs: D5Tab[] = ["primary", "waste", "assets", "tariffs", "charges", "payers", "ledger", "ops-extra"];
+  const readHashTab = (): D5Tab => {
+    if (typeof window === "undefined") return "tiles";
+    const m = window.location.hash.match(/^#\/d5\/([a-z-]+)$/);
+    return m && validTabs.includes(m[1] as D5Tab) ? (m[1] as D5Tab) : "tiles";
+  };
+  const [tab, setTabState] = useState<D5Tab>(readHashTab);
+
+  const setTab = (next: D5Tab) => {
+    setTabState(next);
+    if (typeof window !== "undefined") {
+      const targetHash = next === "tiles" ? "#/d5" : `#/d5/${next}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState(null, "", targetHash);
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      }
+    }
+  };
+
+  useEffect(() => {
+    const onHash = () => setTabState(readHashTab());
+    window.addEventListener("hashchange", onHash);
+    window.addEventListener("popstate", onHash);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("popstate", onHash);
+    };
+  }, []);
   const [items, setItems] = useState<AnyRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -60,25 +96,28 @@ export function D5RoleWorkspace({ role, location }: { role: Role; location: stri
         ? { get: "/api/d5/assets", post: "/api/d5/assets", patch: "/api/d5/assets", listKey: "items" }
         : cfg;
 
+  const getUrl = activeEndpoint?.get ?? "";
+  const listKey = activeEndpoint?.listKey ?? "";
+
   const loadRecords = useCallback(async () => {
-    if (!activeEndpoint) return;
+    if (!getUrl || !listKey) return;
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(activeEndpoint.get, { credentials: "include" });
+      const res = await fetch(getUrl, { credentials: "include" });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setError(data.error || `HTTP ${res.status}`);
         setItems([]);
       } else {
-        setItems((data[activeEndpoint.listKey] as AnyRecord[]) || []);
+        setItems((data[listKey] as AnyRecord[]) || []);
       }
     } catch {
       setError("Failed to connect to backend API");
     } finally {
       setLoading(false);
     }
-  }, [activeEndpoint]);
+  }, [getUrl, listKey]);
 
   useEffect(() => {
     void loadRecords();
@@ -137,64 +176,124 @@ export function D5RoleWorkspace({ role, location }: { role: Role; location: stri
 
   const filtered = items.filter((item) => !query.trim() || JSON.stringify(item).toLowerCase().includes(query.toLowerCase()));
 
+  const tiles: { id: typeof tab; title: string; art: string }[] = [
+    { id: "primary", title: `${role} Operations`, art: "Operations" },
+    ...((role === "Housekeeping" || role === "Logistics" || role === "Admin")
+      ? [{ id: "waste" as const, title: "Waste Management", art: "Files" }]
+      : []),
+    ...((role === "Maintenance" || role === "Finance" || role === "Admin")
+      ? [{ id: "assets" as const, title: "Asset Register", art: "Departments" }]
+      : []),
+    ...((role === "Finance" || role === "Insurance" || role === "Admin")
+      ? [
+          { id: "tariffs" as const, title: "Tariffs", art: "Billing" },
+          { id: "charges" as const, title: "Charges & Invoices", art: "Billing" },
+          { id: "payers" as const, title: "Payers & Clearance", art: "Approvals" },
+          { id: "ledger" as const, title: "Payments & Ledger", art: "Reports" },
+        ]
+      : []),
+    ...((role === "Kitchen" || role === "Dietitian" || role === "Housekeeping" || role === "Laundry" || role === "Maintenance" || role === "Logistics")
+      ? [{ id: "ops-extra" as const, title: role === "Kitchen" || role === "Dietitian" ? "Meal Contracts" : "Work Orders", art: "Operations" }]
+      : []),
+  ];
+
+  const activeTile = tiles.find((t) => t.id === tab);
+
+  if (tab === "tiles") {
+    return (
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        {tiles.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className="group flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-2xl border border-line bg-white px-3 py-3.5 text-center shadow-[0_2px_10px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_12px_24px_rgba(40,107,74,0.11)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          >
+            <TileArt name={t.art} />
+            <strong className="text-[13px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+              {t.title}
+            </strong>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setTab("primary")} className={tab === "primary" ? "btn action" : "btn"}>
-          {role} Operations
-        </button>
-        {(role === "Housekeeping" || role === "Logistics" || role === "Admin") && (
-          <button type="button" onClick={() => setTab("waste")} className={tab === "waste" ? "btn action" : "btn"}>
-            Waste Management
+    <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(37,42,38,0.05)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-canvas/55 px-5 py-4">
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={() => setTab("tiles")} className="btn">
+            ← Back
           </button>
-        )}
-        {(role === "Maintenance" || role === "Finance" || role === "Admin") && (
-          <button type="button" onClick={() => setTab("assets")} className={tab === "assets" ? "btn action" : "btn"}>
-            Asset Register
-          </button>
-        )}
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary-soft text-primary">
+            <Icon name="building" size={18} />
+          </span>
+          <div>
+            <h2 className="text-base font-bold tracking-tight text-ink">{activeTile?.title || tab}</h2>
+            <p className="text-xs text-muted">{location} · {role} workspace</p>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+          <Icon name="building" size={13} />
+          {location}
+        </span>
       </div>
 
-      <div className="rounded-xl border border-line bg-white p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-ink">
-              {tab === "waste" ? "Waste Management" : tab === "assets" ? "Asset Management" : `${role} Operations`} · {location}
-            </h2>
-            <p className="text-xs text-ink-soft">Live Neon PostgreSQL (`d5-development`)</p>
+      {tab === "tariffs" ? <D5V1TariffsPanel /> :
+       tab === "charges" ? <D5V1ChargesInvoicesPanel /> :
+       tab === "payers" ? <D5V1PayersClearancePanel /> :
+       tab === "ledger" ? <D5V1PaymentsLedgerPanel /> :
+       tab === "ops-extra" ? <D5V1OpsExtraPanel role={role} /> : (
+
+      <div className="grid gap-5 p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#c9d8c8] bg-primary-soft p-4">
+          <div className="grid gap-1">
+            <p className="text-sm font-semibold text-primary">
+              {tab === "waste" ? "Waste Management" : tab === "assets" ? "Asset Register" : `${role} Operations`}
+            </p>
+            <p className="text-sm text-muted">
+              {filtered.length} record(s) in Neon d5-development · {location}
+            </p>
           </div>
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search records…"
-            className="rounded-lg border border-line px-3 py-1.5 text-sm"
+            className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm"
           />
         </div>
 
-        <form onSubmit={addRecord} className="mb-4 flex flex-wrap gap-2">
+        <form onSubmit={addRecord} className="workflow grid gap-3 rounded-xl border border-line bg-canvas/50 p-4 sm:grid-cols-[1fr_1fr_auto]">
           <input
             type="text"
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             placeholder={tab === "waste" ? "Waste category (e.g. Sharps)" : tab === "assets" ? "Asset name" : `New ${role} entry…`}
-            className="min-w-[200px] flex-1 rounded-lg border border-line px-3 py-1.5 text-sm"
+            className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm"
           />
           <input
             type="text"
             value={newSubtitle}
             onChange={(e) => setNewSubtitle(e.target.value)}
             placeholder="Department / Patient ID / Details…"
-            className="min-w-[180px] flex-1 rounded-lg border border-line px-3 py-1.5 text-sm"
+            className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm"
           />
-          <button type="submit" className="btn action">Save to DB</button>
+          <button type="submit" className="btn action whitespace-nowrap">Save to DB</button>
         </form>
 
-        {error && <p className="mb-2 text-xs text-red-600">{error}</p>}
-        {success && <p className="mb-2 text-xs text-forest-deep">{success}</p>}
+        <div className="min-h-5 text-xs">
+          {error ? <p className="text-red-600">{error}</p> : success ? <p className="text-forest-deep">{success}</p> : null}
+        </div>
 
         {loading ? (
           <p className="text-sm text-ink-soft">Loading records from Neon…</p>
+        ) : error ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <span>{error}</span>
+            <button type="button" onClick={() => void loadRecords()} className="btn text-xs">Retry</button>
+          </div>
         ) : filtered.length === 0 ? (
           <p className="text-sm text-ink-soft">No records found in database.</p>
         ) : (
@@ -226,7 +325,8 @@ export function D5RoleWorkspace({ role, location }: { role: Role; location: stri
           </div>
         )}
       </div>
-    </div>
+      )}
+    </section>
   );
 }
 

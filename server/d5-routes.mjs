@@ -479,6 +479,12 @@ export function createD5Router(pool, broadcast, verifySessionToken) {
          VALUES ($1,'Refund','Patient Refund','Cashier',$2,'Reversal',$3,$4, CURRENT_DATE::text)`,
         [txId, amountCents, billId, reason || `Refund for ${billId}`],
       );
+      await client.query(
+        `INSERT INTO d5_ledger_entries (id, tx_group_id, entry_type, account_code, amount_paise, reference_type, reference_id, description)
+         VALUES ($1,$2,'DEBIT','1200-AR',$3,'REFUND',$4,$5),
+                ($6,$2,'CREDIT','1010-CASH-BANK',$3,'REFUND',$4,$5)`,
+        [`LE-RD-${Date.now()}`, txId, amountCents, billId, reason || `Refund for ${billId}`, `LE-RC-${Date.now()}`],
+      );
       await logAudit(client, req.hmsRole, `Refunded ${amountCents / 100} for ${billId}`);
       await client.query("COMMIT");
       res.json({ ok: true, txId, paidCents: newPaid });
