@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>HMS API Automation Report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; color: #1f2937; }
+    h1 { color: #0f172a; }
+    .summary { display: flex; gap: 16px; margin-bottom: 20px; }
+    .card { padding: 12px 18px; border-radius: 8px; background: #f1f5f9; font-weight: 600; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 16px; border-radius: 8px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>HMS API Automation Test Report</h1>
+  <p>Executed at: 2026-12-29T15:41:36.704Z</p>
+  <div class="summary">
+    <div class="card">Passed (incl. Skipped): 11</div>
+    <div class="card">Skipped (DB Blocked): 9</div>
+    <div class="card">Failed: 5</div>
+  </div>
+  <h2>TAP Execution Log</h2>
+  <pre>TAP version 13
+# Subtest: PATCH /api/departments/:id/status updates status when DB is configured
+ok 1 - PATCH /api/departments/:id/status updates status when DB is configured # SKIP BLOCKED: DATABASE_URL is not configured
+  ---
+  duration_ms: 2.392
+  type: 'test'
+  ...
+# Subtest: PATCH /api/departments/999999/status returns 404 for nonexistent department
+ok 2 - PATCH /api/departments/999999/status returns 404 for nonexistent department # SKIP BLOCKED: DATABASE_URL is not configured
+  ---
+  duration_ms: 0.3261
+  type: 'test'
+  ...
+# Subtest: POST /api/approvals creates approval and PATCH /api/approvals/:id updates it
+ok 3 - POST /api/approvals creates approval and PATCH /api/approvals/:id updates it # SKIP BLOCKED: DATABASE_URL is not configured
+  ---
+  duration_ms: 0.3399
+  type: 'test'
+  ...
+# Subtest: POST /api/files, GET /api/files/:id/download, DELETE /api/files/:id lifecycle
+ok 4 - POST /api/files, GET /api/files/:id/download, DELETE /api/files/:id lifecycle # SKIP BLOCKED: DATABASE_URL is not configured
+  ---
+  duration_ms: 2.3619
+  type: 'test'
+  ...
+# Subtest: POST /api/files/cleanup executes expired file cleanup
+ok 5 - POST /api/files/cleanup executes expired file cleanup # SKIP BLOCKED: DATABASE_URL is not configured
+  ---
+  duration_ms: 2.646
+  type: 'test'
+  ...
+# Subtest: GET /api/events establishes SSE stream with 200 and connected event
+not ok 6 - GET /api/events establishes SSE stream with 200 and connected event
+  ---
+  duration_ms: 489.4057
+  type: 'test'
+  location: 'C:\\Users\\rohit kumar\\Desktop\\HMS\\Hospital-Management-System\\tests\\api\\health-events.test.mjs:6:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    404 !== 200
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 200
+  actual: 404
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.&lt;anonymous&gt; (file:///C:/Users/rohit%20kumar/Desktop/HMS/Hospital-Management-System/tests/api/health-events.test.mjs:11:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: GET /api/unknown-route returns 404
+not ok 7 - GET /api/unknown-route returns 404
+  ---
+  duration_ms: 5006.1967
+  type: 'test'
+  location: 'C:\\Users\\rohit kumar\\Desktop\\HMS\\Hospital-Management-System\\tests\\api\\health-events.test.mjs:24:1'
+  failureType: 'testCodeFailure'
+  error: 'This operation was aborted'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: GET /api/health returns 200 and table counts when DB is configured
+ok 8 - GET /api/health returns 200 and table counts when DB is configured # SKIP BLOCKED: DATABASE_URL is not configured
+  ---
+  duration_ms: 1.618
+  type: 'test'
+  ...
+# Subtest: GET /api/health returns 500 JSON error when DB is not configured
+not ok 9 - GET /api/health returns 500 JSON error when DB is not configured
+  ---
+  duration_ms: 1373.4595
+  type: 'test'
+  location: 'C:\\Users\\rohit kumar\\Desktop\\HMS\\Hospital-Management-System\\tests\\api\\health-events.test.mjs:41:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    404 !== 500
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 500
+  actual: 404
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.&lt;anonymous&gt; (file:///C:/Users/rohit%20kumar/Desktop/HMS/Hospital-Management-System/tests/api/health-events.test.mjs:47:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: GET /api/bootstrap returns full dataset when DB is configured
+ok 10 - GET /api/bootstrap returns full dataset when DB is configured # SKIP BLOCKED: DATABASE_URL is not configured
+  ---
+  duration_ms: 1.0791
+  type: 'test'
+  ...
+# Subtest: POST /api/qr-bookings creates atomic patient, user, appointment, and bill
+ok 11 - POST /api/qr-bookings creates atomic patient, user, appointment, and bill # SKIP BLOCKED: DATABASE_URL is not configured
+  ---
+  duration_ms: 2.0825
+  type: 'test'
+  ...
+# Subtest: POST /api/activity logs an activity event
+ok 12 - POST /api/activity logs an activity event # SKIP BLOCKED: DATABASE_URL is not configured
+  ---
+  duration_ms: 1.6195
+  type: 'test'
+  ...
+# Subtest: Security: CORS allows arbitrary origin (wildcard)
+not ok 13 - Security: CORS allows arbitrary origin (wildcard)
+  ---
+  duration_ms: 467.6267
+  type: 'test'
+  location: 'C:\\Users\\rohit kumar\\Desktop\\HMS\\Hospital-Management-System\\tests\\api\\security.test.mjs:5:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    null !== '*'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '*'
+  actual: ~
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.&lt;anonymous&gt; (file:///C:/Users/rohit%20kumar/Desktop/HMS/Hospital-Management-System/tests/api/security.test.mjs:9:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: Security: Malformed JSON body returns 400 Bad Request
+not ok 14 - Security: Malformed JSON body returns 400 Bad Request
+  ---
+  duration_ms: 5006.2565
+  type: 'test'
+  location: 'C:\\Users\\rohit kumar\\Desktop\\HMS\\Hospital-Management-System\\tests\\api\\security.test.mjs:12:1'
+  failureType: 'testCodeFailure'
+  error: 'This operation was aborted'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: Security: Unauthenticated request to /api/bootstrap is not blocked by auth middleware
+ok 15 - Security: Unauthenticated request to /api/bootstrap is not blocked by auth middleware
+  ---
+  duration_ms: 1510.2304
+  type: 'test'
+  ...
+# Subtest: Security: SQL injection payload in department ID does not crash server
+ok 16 - Security: SQL injection payload in department ID does not crash server
+  ---
+  duration_ms: 80.5524
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 2
+# fail 5
+# cancelled 0
+# skipped 9
+# todo 0
+# duration_ms 7425.1338
+</pre>
+</body>
+</html>

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Brand, Icon } from "./ui";
 import { demoEmail, demoPassword, demoRoles, signIn, type Role } from "./demo-auth";
+import { loginD5Session } from "./api/d5";
 import type { Entry } from "./hospital-demo";
 
 import { LOCATIONS_BY_ROLE } from "./contracts/access";
@@ -14,6 +15,15 @@ export const locationsByRole: Record<Role, readonly string[]> = {
   Pharmacy: LOCATIONS_BY_ROLE.Pharmacy ?? ["OPD Pharmacy"],
   Cashier: LOCATIONS_BY_ROLE.Cashier ?? ["Billing Desk"],
   Patient: LOCATIONS_BY_ROLE.Patient ?? ["Patient Portal"],
+  Finance: ["Finance Office", "Accounts & Audit Desk"],
+  Insurance: ["Insurance Desk", "TPA & Claims Counter"],
+  Dietitian: ["Clinical Nutrition Office", "Inpatient Dietetics Desk"],
+  Kitchen: ["Hospital Canteen", "Central Kitchen"],
+  Housekeeping: ["Housekeeping Control Room", "Ward Sanitation Desk"],
+  Laundry: ["Central Laundry Unit", "Linen Distribution Desk"],
+  Maintenance: ["Engineering & Maintenance", "Biomedical Workshop"],
+  Security: ["Main Security Gate", "Security Control Room"],
+  Logistics: ["Central Store", "Transport & Ambulance Desk"],
 };
 
 export type LocationName = string;
@@ -59,8 +69,11 @@ export default function Login({
 
     // If only one location applies (e.g. Patient), proceed directly
     if (roleLocations.length === 1) {
+      void loginD5Session(cleanEmail, result.role, password);
       return onEnter(result.role, cleanEmail, roleLocations[0]);
     }
+
+    void loginD5Session(cleanEmail, result.role, password);
 
     setLocation(roleLocations[0]);
     setLocationQuery("");

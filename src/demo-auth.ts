@@ -7,6 +7,15 @@ export const demoRoles = [
   "Pharmacy",
   "Cashier",
   "Patient",
+  "Finance",
+  "Insurance",
+  "Dietitian",
+  "Kitchen",
+  "Housekeeping",
+  "Laundry",
+  "Maintenance",
+  "Security",
+  "Logistics",
 ] as const;
 export type Role = (typeof demoRoles)[number];
 export const demoPassword = "CarePointDemo!";

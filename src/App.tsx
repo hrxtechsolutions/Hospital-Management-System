@@ -7,6 +7,7 @@ import TileArt from "./TileArt";
 import { D2PatientWorkspace } from "./components/D2PatientWorkspace";
 import { D2OpdWorkspace } from "./components/D2OpdWorkspace";
 import { D2PatientPortal } from "./components/D2PatientPortal";
+import { D5RoleWorkspace, EnhancedCashierPanel } from "./components/D5Workspaces";
 import type { D2ActorHeaders } from "./api/d2";
 import {
   notificationPermission,
@@ -540,6 +541,15 @@ function Dashboard({
     Lab: ["labOrder"],
     Cashier: ["bill"],
     Patient: ["appointment"],
+    Finance: ["bill"],
+    Insurance: ["bill"],
+    Dietitian: [],
+    Kitchen: [],
+    Housekeeping: [],
+    Laundry: [],
+    Maintenance: [],
+    Security: [],
+    Logistics: [],
   };
   const shown = metrics.slice(0, 4);
   return (
@@ -1174,6 +1184,15 @@ function Workspace({
     Lab: ["labOrder"],
     Cashier: ["bill"],
     Patient: ["appointment"],
+    Finance: ["bill"],
+    Insurance: ["bill"],
+    Dietitian: [],
+    Kitchen: [],
+    Housekeeping: [],
+    Laundry: [],
+    Maintenance: [],
+    Security: [],
+    Logistics: [],
   };
 
   useEffect(() => {

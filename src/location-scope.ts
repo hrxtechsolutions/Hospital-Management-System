@@ -64,6 +64,21 @@ const descriptions: Record<string, string> = {
   "Medical Records Room": "Archived files & 6-month retention",
   "Hospital Canteen": "Patient diets & food services",
   "Patient Portal": "Your visits, reports & bills",
+  "Finance Office": "Revenue, expenses, P&L & cash flow",
+  "Accounts & Audit Desk": "Vendor payments, salaries & ledger",
+  "TPA & Claims Counter": "Pre-authorisation & claim settlements",
+  "Clinical Nutrition Office": "Therapeutic diet plans & allergies",
+  "Inpatient Dietetics Desk": "Ward meal plans & kitchen coordination",
+  "Central Kitchen": "Meal preparation, stock & distribution",
+  "Housekeeping Control Room": "Room, ward & OT cleaning schedules",
+  "Ward Sanitation Desk": "Discharge cleaning & sanitation stock",
+  "Central Laundry Unit": "Linen washing, disinfection & stock",
+  "Linen Distribution Desk": "Ward bedsheet, blanket & uniform issue",
+  "Engineering & Maintenance": "Facility repairs, HVAC, electrical & plumbing",
+  "Biomedical Workshop": "Medical equipment & preventive maintenance",
+  "Main Security Gate": "Visitor passes, entry/exit & gate logs",
+  "Security Control Room": "Incidents, restricted access & alerts",
+  "Transport & Ambulance Desk": "Ambulances, drivers & vehicle dispatch",
 };
 
 export function allowedTileSetForLocation(location: string): Set<string> | null {
