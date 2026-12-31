@@ -14,6 +14,8 @@ import {
   signSessionToken as signToken,
   verifySessionToken as verifyToken,
 } from "./core/auth.mjs";
+import { attachSession, requireAuth, requirePermission } from "./core/rbac-middleware.mjs";
+import { runOutboxRelayOnce, startOutboxRelay } from "./core/outbox-relay.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -23,6 +25,7 @@ const PORT = Number(process.env.API_PORT || 3001);
 app.use(cors());
 app.use(requestIdMiddleware);
 app.use(express.json({ limit: "12mb" }));
+app.use(attachSession(verifySessionToken));
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -378,6 +381,27 @@ registry.register(
     router.get("/ownership", (_req, res) => {
       return sendSuccess(res, { domains: DOMAINS, tables: ENTITY_OWNERSHIP });
     });
+
+    router.get("/rbac-check", requireAuth(), (req, res) => {
+      return sendSuccess(res, { authenticated: true, user: req.auth });
+    });
+
+    router.post(
+      "/outbox/relay",
+      requirePermission("audit_logs", "read"),
+      async (_req, res) => {
+        try {
+          const stats = await runOutboxRelayOnce(pool, {
+            onEvent: async (envelope) => {
+              broadcast("domain-event", envelope);
+            },
+          });
+          return sendSuccess(res, stats);
+        } catch (err) {
+          return sendError(res, "INTERNAL_ERROR", err.message);
+        }
+      },
+    );
   },
 );
 
@@ -473,5 +497,11 @@ app.use("/api/d5", createD5Router(pool, broadcast, verifySessionToken));
 app.use(errorHandler);
 
 app.listen(PORT, () => {
+  startOutboxRelay(pool, {
+    intervalMs: 15_000,
+    onEvent: async (envelope) => {
+      broadcast("domain-event", envelope);
+    },
+  });
   console.log(`CarePoint Neon API running on http://localhost:${PORT}`);
 });
