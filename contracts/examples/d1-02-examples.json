@@ -1,0 +1,75 @@
+{
+  "note": "Synthetic D1-02 contract examples only — zero real patient or staff data.",
+  "branch": {
+    "id": "BRN-001",
+    "code": "MAIN",
+    "name": "niramio Main Campus (Dev)",
+    "city": "Bengaluru",
+    "timezone": "Asia/Kolkata",
+    "status": "Active"
+  },
+  "staffAssignment": {
+    "id": "ASN-103",
+    "userId": "USR-103",
+    "roleCode": "Doctor",
+    "branchId": "BRN-001",
+    "departmentId": 1,
+    "locationName": "OPD-1",
+    "shiftLabel": "Morning",
+    "status": "Active"
+  },
+  "outboxEvent": {
+    "eventId": "evt_00000000-0000-4000-8000-000000000001",
+    "eventType": "appointment.created",
+    "version": "1.0",
+    "source": "D2",
+    "entityType": "appointment",
+    "entityId": "APT-101",
+    "requestId": "req_00000000-0000-4000-8000-000000000099",
+    "actor": {
+      "userId": "USR-102",
+      "role": "Reception",
+      "location": "OPD-1"
+    },
+    "status": "Pending",
+    "payload": {
+      "doctorId": "DOC-101",
+      "patientId": "PAT-101",
+      "visitDate": "2026-12-31"
+    }
+  },
+  "inboxAck": {
+    "eventId": "evt_00000000-0000-4000-8000-000000000001",
+    "consumerModule": "d5-billing",
+    "eventType": "appointment.created",
+    "status": "Processed"
+  },
+  "documentMetadata": {
+    "id": "DOCMETA-DEV-001",
+    "storedFileId": null,
+    "branchId": "BRN-001",
+    "departmentId": null,
+    "ownerDomain": "D1",
+    "entityType": "branch",
+    "entityId": "BRN-001",
+    "fileName": "dev-onboarding-checklist.txt",
+    "mimeType": "text/plain",
+    "sizeBytes": 512,
+    "visibilityScope": "branch",
+    "retentionUntil": "2027-06-29",
+    "status": "Active"
+  },
+  "auditLog": {
+    "requestId": "req_00000000-0000-4000-8000-000000000099",
+    "actorUserId": "USR-102",
+    "actorRole": "Reception",
+    "branchId": "BRN-001",
+    "departmentId": 1,
+    "entityType": "appointment",
+    "entityId": "APT-101",
+    "action": "create",
+    "metadata": {
+      "source": "front-desk"
+    }
+  }
+}
