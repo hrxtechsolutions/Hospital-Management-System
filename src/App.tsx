@@ -1543,23 +1543,6 @@ function Workspace({
           <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(37,42,38,0.05)]">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-canvas/55 px-5 py-4">
               <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (section === "Operations" && activeDesk) {
-                      setActiveDesk(null);
-                      setQuery("");
-                    } else {
-                      selectSection(null);
-                    }
-                  }}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink shadow-[0_1px_3px_rgba(37,42,38,0.04)] transition-colors hover:border-primary hover:bg-primary-soft hover:text-primary"
-                >
-                  <span className="inline-flex rotate-180">
-                    <Icon name="arrow" size={16} />
-                  </span>
-                  Back
-                </button>
                 <div className="flex items-center gap-2.5">
                   <span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary">
                     <Icon

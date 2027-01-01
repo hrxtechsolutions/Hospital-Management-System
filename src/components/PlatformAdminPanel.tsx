@@ -1,25 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { createLiveDepartment, createLiveStaff } from "../api/platform";
 
-const STAFF_ROLES = [
-  "Admin",
-  "Reception",
-  "Doctor",
-  "Surgeon",
-  "Anesthesiologist",
-  "Nurse",
-  "Lab",
-  "Pharmacy",
-  "Cashier",
-  "Finance",
-  "Insurance",
-  "Dietitian",
-  "Kitchen",
-  "Housekeeping",
-  "Laundry",
-  "Maintenance",
-  "Security",
-  "Logistics",
+const ROLE_GROUPS: { label: string; roles: string[] }[] = [
+  { label: "Administration", roles: ["Admin", "Reception"] },
+  { label: "Clinical", roles: ["Doctor", "Surgeon", "Anesthesiologist", "Nurse", "Dietitian"] },
+  { label: "Diagnostics & Pharmacy", roles: ["Lab", "Pharmacy"] },
+  { label: "Finance", roles: ["Cashier", "Finance", "Insurance"] },
+  {
+    label: "Operations",
+    roles: ["Kitchen", "Housekeeping", "Laundry", "Maintenance", "Security", "Logistics"],
+  },
 ];
 
 export function LiveOnboardingPanel({
@@ -38,12 +28,19 @@ export function LiveOnboardingPanel({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("Doctor");
+  const [roleQuery, setRoleQuery] = useState("");
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const [specialty, setSpecialty] = useState("General Medicine");
 
   // Department fields
   const [deptName, setDeptName] = useState("");
   const [categoryName, setCategoryName] = useState("Speciality");
   const [workflow, setWorkflow] = useState("Standard clinical workflow");
+
+  const filteredGroups = ROLE_GROUPS.map((g) => ({
+    label: g.label,
+    roles: g.roles.filter((r) => r.toLowerCase().includes(roleQuery.trim().toLowerCase())),
+  })).filter((g) => g.roles.length > 0);
 
   async function submitStaff(e: FormEvent) {
     e.preventDefault();
@@ -65,6 +62,7 @@ export function LiveOnboardingPanel({
       setName("");
       setEmail("");
       setPassword("");
+      setRoleMenuOpen(false);
       onCreated?.(msg);
     } catch (err) {
       setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed to create staff." });
@@ -112,6 +110,7 @@ export function LiveOnboardingPanel({
           type="button"
           onClick={() => {
             setOpen((v) => !v);
+            setRoleMenuOpen(false);
             setFeedback(null);
           }}
           className="min-h-9 rounded-lg bg-primary px-3.5 text-xs font-semibold text-white hover:bg-primary-hover"
@@ -146,17 +145,74 @@ export function LiveOnboardingPanel({
             onChange={(e) => setPassword(e.target.value)}
             className="h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink outline-none focus:border-primary"
           />
-          <select
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-            className="h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink outline-none focus:border-primary"
-          >
-            {STAFF_ROLES.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+
+          {/* Compact searchable, grouped role picker (replaces overflowing native select) */}
+          <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-line bg-white p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-muted">
+                <span className="font-semibold text-ink">Role:</span>
+                <span className="rounded-full bg-primary-soft px-2.5 py-0.5 font-semibold text-primary">
+                  {role}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRoleMenuOpen((v) => !v)}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                {roleMenuOpen ? "Hide role list" : "Change role"}
+              </button>
+            </div>
+
+            {roleMenuOpen && (
+              <div className="mt-2.5 grid gap-2 border-t border-line pt-2.5">
+                <input
+                  type="search"
+                  placeholder="Search role…"
+                  value={roleQuery}
+                  onChange={(e) => setRoleQuery(e.target.value)}
+                  aria-label="Search role"
+                  className="h-9 w-full rounded-lg border border-line bg-canvas/50 px-3 text-xs text-ink outline-none focus:border-primary focus:bg-white"
+                />
+                <div className="grid max-h-48 gap-2 overflow-y-auto pr-1">
+                  {filteredGroups.map((group) => (
+                    <div key={group.label}>
+                      <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                        {group.label}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {group.roles.map((r) => {
+                          const active = role === r;
+                          return (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => {
+                                setRole(r);
+                                setRoleMenuOpen(false);
+                                setRoleQuery("");
+                              }}
+                              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                                active
+                                  ? "border-primary bg-primary text-white"
+                                  : "border-line bg-canvas/40 text-ink hover:border-primary/60 hover:bg-primary-soft/60"
+                              }`}
+                            >
+                              {r}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                  {filteredGroups.length === 0 && (
+                    <p className="py-2 text-center text-xs text-muted">No roles match &ldquo;{roleQuery}&rdquo;.</p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {["Doctor", "Surgeon", "Anesthesiologist"].includes(role) && (
             <input
               placeholder="Specialty (e.g. Cardiology)"
@@ -168,7 +224,7 @@ export function LiveOnboardingPanel({
           <button
             type="submit"
             disabled={busy}
-            className="h-10 rounded-lg bg-forest-deep px-4 text-sm font-semibold text-white hover:bg-primary disabled:opacity-60"
+            className="h-10 rounded-lg bg-forest-deep px-4 text-sm font-semibold text-white hover:bg-primary disabled:opacity-60 sm:col-span-2 lg:col-span-1"
           >
             {busy ? "Saving…" : "Create live login"}
           </button>
