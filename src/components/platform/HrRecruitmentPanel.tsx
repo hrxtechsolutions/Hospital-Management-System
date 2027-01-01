@@ -1,0 +1,551 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  addHrApplicant,
+  approveHrOfferAndHire,
+  approveHrRequisition,
+  createHrOffer,
+  createHrRequisition,
+  createHrVacancy,
+  getHrEmployeeChecklist,
+  listHrEmployees,
+  recordHrInterview,
+  type HrChecklistItem,
+  type HrEmployee,
+} from "../../api/platform";
+import {
+  EmptyState,
+  FeedbackBanner,
+  INPUT_CLS,
+  PRIMARY_BTN_CLS,
+  SECONDARY_BTN_CLS,
+  SectionCard,
+  StatusBadge,
+} from "./PlatformPrimitives";
+
+const HR_ROLES = [
+  "Doctor",
+  "Surgeon",
+  "Anesthesiologist",
+  "Nurse",
+  "Lab",
+  "Pathologist",
+  "Pharmacy",
+  "Reception",
+  "Cashier",
+  "Accountant",
+  "HR",
+  "Admin",
+];
+
+type HrStage = "requisition" | "vacancy" | "applicant" | "interview" | "offer";
+
+export function HrRecruitmentPanel() {
+  const [stage, setStage] = useState<HrStage>("requisition");
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  // Chained workflow IDs for fast step-through
+  const [reqId, setReqId] = useState("");
+  const [vacId, setVacId] = useState("");
+  const [appId, setAppId] = useState("");
+  const [offerId, setOfferId] = useState("");
+
+  // Form states
+  const [roleCode, setRoleCode] = useState("Doctor");
+  const [title, setTitle] = useState("");
+  const [headcount, setHeadcount] = useState("1");
+  const [justification, setJustification] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [scheduledAt, setScheduledAt] = useState(() => new Date().toISOString().slice(0, 16));
+  const [score, setScore] = useState("8");
+  const [salaryInr, setSalaryInr] = useState("120000");
+  const [joiningDate, setJoiningDate] = useState("2027-02-01");
+
+  // Employee master & checklist
+  const [employees, setEmployees] = useState<HrEmployee[]>([]);
+  const [selectedEmp, setSelectedEmp] = useState<HrEmployee | null>(null);
+  const [checklist, setChecklist] = useState<HrChecklistItem[]>([]);
+
+  const refreshEmployees = useCallback(async () => {
+    try {
+      const data = await listHrEmployees();
+      setEmployees(data.employees);
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not load employee master.",
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshEmployees();
+  }, [refreshEmployees]);
+
+  async function inspectEmployee(emp: HrEmployee) {
+    setSelectedEmp(emp);
+    try {
+      const data = await getHrEmployeeChecklist(emp.id);
+      setChecklist(data.items);
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not load onboarding checklist.",
+      });
+    }
+  }
+
+  async function onCreateReq(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await createHrRequisition({
+        roleCode,
+        title: title.trim(),
+        headcount: Math.max(1, Number(headcount) || 1),
+        justification: justification.trim(),
+      });
+      setReqId(res.id);
+      setFeedback({ kind: "ok", text: `Requisition ${res.id} created (${res.status}).` });
+    } catch (err) {
+      setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onApproveReq() {
+    if (!reqId.trim()) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await approveHrRequisition(reqId.trim(), "Approved");
+      setFeedback({ kind: "ok", text: `Requisition ${res.id} ${res.status}.` });
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Approval failed (self-approval blocked).",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCreateVacancy(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await createHrVacancy({ requisitionId: reqId.trim(), title: title.trim() || undefined });
+      setVacId(res.id);
+      setFeedback({ kind: "ok", text: `Vacancy ${res.id} published (${res.status}).` });
+    } catch (err) {
+      setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onAddApplicant(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await addHrApplicant({
+        vacancyId: vacId.trim(),
+        fullName: fullName.trim(),
+        email: email.trim(),
+      });
+      setAppId(res.id);
+      setFeedback({ kind: "ok", text: `Applicant ${res.full_name} added (${res.id}).` });
+    } catch (err) {
+      setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onInterview(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await recordHrInterview({
+        applicantId: appId.trim(),
+        scheduledAt: new Date(scheduledAt).toISOString(),
+        score: Number(score) || null,
+        recommendation: "Hire",
+      });
+      setFeedback({ kind: "ok", text: `Interview ${res.id} recorded (${res.recommendation}).` });
+    } catch (err) {
+      setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCreateOffer(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await createHrOffer({
+        applicantId: appId.trim(),
+        roleCode,
+        salaryCents: Math.max(0, Math.round((Number(salaryInr) || 0) * 100)),
+        joiningDate,
+      });
+      setOfferId(res.id);
+      setFeedback({ kind: "ok", text: `Offer ${res.id} created (${res.status}).` });
+    } catch (err) {
+      setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onApproveOffer() {
+    if (!offerId.trim()) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await approveHrOfferAndHire(offerId.trim());
+      setFeedback({
+        kind: "ok",
+        text: `Hired ${res.employee.full_name} as ${res.employee.employee_code} with ${res.checklist.length} onboarding tasks.`,
+      });
+      await refreshEmployees();
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Hire failed (self-approval or duplicate blocked).",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const STAGES: { id: HrStage; label: string }[] = [
+    { id: "requisition", label: "1. Requisition" },
+    { id: "vacancy", label: "2. Vacancy" },
+    { id: "applicant", label: "3. Applicant" },
+    { id: "interview", label: "4. Interview" },
+    { id: "offer", label: "5. Offer & Hire" },
+  ];
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-12">
+      <div className="lg:col-span-5">
+        <SectionCard
+          title="Hiring Pipeline"
+          subtitle="Requisition → Vacancy → Applicant → Interview → Offer → Employee."
+        >
+          <div className="mb-3 flex flex-wrap gap-1.5" role="tablist" aria-label="HR hiring stages">
+            {STAGES.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                aria-selected={stage === s.id}
+                onClick={() => setStage(s.id)}
+                className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                  stage === s.id
+                    ? "bg-primary text-white"
+                    : "border border-line bg-canvas text-ink hover:bg-primary-soft hover:text-primary"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          {stage === "requisition" && (
+            <form onSubmit={onCreateReq} className="grid gap-2.5">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <select value={roleCode} onChange={(e) => setRoleCode(e.target.value)} className={INPUT_CLS}>
+                  {HR_ROLES.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="Headcount"
+                  value={headcount}
+                  onChange={(e) => setHeadcount(e.target.value)}
+                  className={INPUT_CLS}
+                />
+              </div>
+              <input
+                required
+                placeholder="Role title (e.g. Consultant Cardiologist)"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <input
+                placeholder="Justification"
+                value={justification}
+                onChange={(e) => setJustification(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <button type="submit" disabled={busy} className={PRIMARY_BTN_CLS}>
+                Create Requisition
+              </button>
+              <div className="mt-1 flex gap-2 border-t border-line/70 pt-2.5">
+                <input
+                  placeholder="REQ ID to approve"
+                  value={reqId}
+                  onChange={(e) => setReqId(e.target.value)}
+                  className="h-9 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !reqId.trim()}
+                  onClick={() => void onApproveReq()}
+                  className={SECONDARY_BTN_CLS}
+                >
+                  Approve
+                </button>
+              </div>
+            </form>
+          )}
+
+          {stage === "vacancy" && (
+            <form onSubmit={onCreateVacancy} className="grid gap-2.5">
+              <input
+                required
+                placeholder="Approved Requisition ID (REQ-...)"
+                value={reqId}
+                onChange={(e) => setReqId(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <input
+                placeholder="Vacancy title (optional)"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <button type="submit" disabled={busy} className={PRIMARY_BTN_CLS}>
+                Publish Vacancy
+              </button>
+            </form>
+          )}
+
+          {stage === "applicant" && (
+            <form onSubmit={onAddApplicant} className="grid gap-2.5">
+              <input
+                required
+                placeholder="Vacancy ID (VAC-...)"
+                value={vacId}
+                onChange={(e) => setVacId(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <input
+                required
+                placeholder="Applicant full name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <input
+                required
+                type="email"
+                placeholder="Applicant email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <button type="submit" disabled={busy} className={PRIMARY_BTN_CLS}>
+                Add Applicant
+              </button>
+            </form>
+          )}
+
+          {stage === "interview" && (
+            <form onSubmit={onInterview} className="grid gap-2.5">
+              <input
+                required
+                placeholder="Applicant ID (APP-...)"
+                value={appId}
+                onChange={(e) => setAppId(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  required
+                  type="datetime-local"
+                  value={scheduledAt}
+                  onChange={(e) => setScheduledAt(e.target.value)}
+                  className={INPUT_CLS}
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  placeholder="Score (1–10)"
+                  value={score}
+                  onChange={(e) => setScore(e.target.value)}
+                  className={INPUT_CLS}
+                />
+              </div>
+              <button type="submit" disabled={busy} className={PRIMARY_BTN_CLS}>
+                Record Interview
+              </button>
+            </form>
+          )}
+
+          {stage === "offer" && (
+            <form onSubmit={onCreateOffer} className="grid gap-2.5">
+              <input
+                required
+                placeholder="Applicant ID (APP-...)"
+                value={appId}
+                onChange={(e) => setAppId(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  required
+                  type="number"
+                  min={0}
+                  placeholder="Monthly Salary (INR)"
+                  value={salaryInr}
+                  onChange={(e) => setSalaryInr(e.target.value)}
+                  className={INPUT_CLS}
+                />
+                <input
+                  required
+                  type="date"
+                  value={joiningDate}
+                  onChange={(e) => setJoiningDate(e.target.value)}
+                  className={INPUT_CLS}
+                />
+              </div>
+              <button type="submit" disabled={busy} className={PRIMARY_BTN_CLS}>
+                Create Offer
+              </button>
+              <div className="mt-1 flex gap-2 border-t border-line/70 pt-2.5">
+                <input
+                  placeholder="Offer ID (OFR-...)"
+                  value={offerId}
+                  onChange={(e) => setOfferId(e.target.value)}
+                  className="h-9 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !offerId.trim()}
+                  onClick={() => void onApproveOffer()}
+                  className={SECONDARY_BTN_CLS}
+                >
+                  Approve &amp; Hire
+                </button>
+              </div>
+            </form>
+          )}
+        </SectionCard>
+      </div>
+
+      <div className="grid gap-4 lg:col-span-7">
+        <FeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
+
+        <SectionCard
+          title="Employee Master"
+          subtitle="All approved hires with unique EMP codes and role categories."
+          actions={
+            <button type="button" onClick={() => void refreshEmployees()} className={SECONDARY_BTN_CLS}>
+              Refresh
+            </button>
+          }
+        >
+          {employees.length === 0 ? (
+            <EmptyState
+              title="No employees hired yet"
+              description="Approve an offer in the Hiring Pipeline to atomically create an employee record and onboarding checklist."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[460px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-line text-muted">
+                    <th className="py-2 pr-3 font-semibold">Code</th>
+                    <th className="py-2 pr-3 font-semibold">Name</th>
+                    <th className="py-2 pr-3 font-semibold">Role</th>
+                    <th className="py-2 pr-3 font-semibold">Status</th>
+                    <th className="py-2 text-right font-semibold">Checklist</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {employees.map((emp) => (
+                    <tr key={emp.id} className="border-b border-line/60 last:border-0">
+                      <td className="py-2 pr-3 font-semibold text-primary">{emp.employeeCode}</td>
+                      <td className="py-2 pr-3">
+                        <div className="font-medium text-ink">{emp.fullName}</div>
+                        <div className="text-[11px] text-muted">{emp.email}</div>
+                      </td>
+                      <td className="py-2 pr-3 text-ink">
+                        {emp.roleCode} · <span className="text-muted">{emp.staffCategory}</span>
+                      </td>
+                      <td className="py-2 pr-3">
+                        <StatusBadge status={emp.status} />
+                      </td>
+                      <td className="py-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void inspectEmployee(emp)}
+                          className={SECONDARY_BTN_CLS}
+                        >
+                          View
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+
+        {selectedEmp && (
+          <SectionCard
+            title={`Onboarding Checklist · ${selectedEmp.fullName}`}
+            subtitle={`${selectedEmp.employeeCode} (${selectedEmp.staffCategory}) — ${checklist.length} tasks`}
+            actions={
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedEmp(null);
+                  setChecklist([]);
+                }}
+                className={SECONDARY_BTN_CLS}
+              >
+                Close
+              </button>
+            }
+          >
+            {checklist.length === 0 ? (
+              <EmptyState title="No checklist items" description="No tasks generated for this employee." />
+            ) : (
+              <ul className="grid gap-1.5 text-xs">
+                {checklist.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/60 px-3 py-2"
+                  >
+                    <span className="text-ink">{item.itemLabel}</span>
+                    <StatusBadge
+                      status={item.isCompleted ? "Done" : "Pending"}
+                      tone={item.isCompleted ? "ok" : "warn"}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionCard>
+        )}
+      </div>
+    </div>
+  );
+}

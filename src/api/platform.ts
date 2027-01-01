@@ -29,39 +29,312 @@ function getErrMessage(data: ApiEnvelope<unknown>, fallback: string): string {
   return fallback;
 }
 
-export async function createLiveStaff(input: CreateStaffInput) {
-  const res = await fetch("/api/v1/platform/staff", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
     credentials: "include",
-    body: JSON.stringify(input),
+    headers: {
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...(init?.headers || {}),
+    },
+    ...init,
   });
-  const data = (await res.json().catch(() => ({ ok: false }))) as ApiEnvelope<{
-    userId: string;
-    email: string;
-    role: string;
-    doctorId: string | null;
-  }>;
-  if (!res.ok || !data.ok || !data.data) {
+  const data = (await res.json().catch(() => ({ ok: false }))) as ApiEnvelope<T>;
+  if (!res.ok || !data.ok || data.data === undefined) {
     throw new Error(getErrMessage(data, `Request failed (${res.status})`));
   }
   return data.data;
 }
 
-export async function createLiveDepartment(input: CreateDepartmentInput) {
-  const res = await fetch("/api/v1/platform/departments", {
+export async function createLiveStaff(input: CreateStaffInput) {
+  return apiRequest<{
+    userId: string;
+    email: string;
+    role: string;
+    doctorId: string | null;
+  }>("/api/v1/platform/staff", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
     body: JSON.stringify(input),
   });
-  const data = (await res.json().catch(() => ({ ok: false }))) as ApiEnvelope<{
+}
+
+export async function createLiveDepartment(input: CreateDepartmentInput) {
+  return apiRequest<{
     id: number;
     code: string;
     name: string;
-  }>;
-  if (!res.ok || !data.ok || !data.data) {
-    throw new Error(getErrMessage(data, `Request failed (${res.status})`));
-  }
-  return data.data;
+  }>("/api/v1/platform/departments", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// D1-04: Break-Glass Emergency Access & Scope Check
+// ---------------------------------------------------------------------------
+export interface EmergencyGrant {
+  id: string;
+  userId: string;
+  userRole: string;
+  patientId: string;
+  branchId: string;
+  reason: string;
+  grantedAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  reviewedBy: string | null;
+  reviewStatus: string;
+  reviewNotes: string | null;
+}
+
+export function grantEmergencyAccess(input: {
+  patientId: string;
+  branchId?: string;
+  reason: string;
+  durationMinutes?: number;
+}) {
+  return apiRequest<EmergencyGrant>("/api/v1/platform/emergency-access/grant", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listEmergencyAccessQueue() {
+  return apiRequest<{ grants: EmergencyGrant[] }>("/api/v1/platform/emergency-access/review-queue");
+}
+
+export function reviewEmergencyAccess(
+  grantId: string,
+  input: { reviewStatus: "Approved" | "Flagged" | "Rejected"; reviewNotes?: string },
+) {
+  return apiRequest<EmergencyGrant>(
+    `/api/v1/platform/emergency-access/${encodeURIComponent(grantId)}/review`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function checkAccessScope(input: {
+  resource: string;
+  action?: string;
+  target?: { patientId?: string; branchId?: string; departmentId?: number };
+}) {
+  return apiRequest<{ allowed: boolean; reason?: string; scope?: string }>(
+    "/api/v1/platform/scope/check",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// D1-05: Governance — Hierarchy, Role Matrix, Settings, Overrides, Catalogue
+// ---------------------------------------------------------------------------
+export interface LocationHierarchy {
+  organizations: Array<{ id: string; code: string; name: string }>;
+  hospitals: Array<{ id: string; orgId?: string; code: string; name: string }>;
+  branches: Array<{ id: string; hospitalId?: string; code: string; name: string }>;
+  departments: Array<{ id: number; code: string; name: string; branchId?: string | null; categoryName?: string }>;
+}
+
+export interface SettingVersion {
+  id: string;
+  scopeType: string;
+  scopeId: string;
+  settingKey: string;
+  settingValue: unknown;
+  version: number;
+  isActive: boolean;
+  changeReason: string;
+  updatedBy: string;
+  createdAt: string;
+}
+
+export function getGovernanceHierarchy(params?: { branchId?: string; departmentId?: string }) {
+  const qs = new URLSearchParams();
+  if (params?.branchId) qs.set("branchId", params.branchId);
+  if (params?.departmentId) qs.set("departmentId", params.departmentId);
+  const query = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<LocationHierarchy>(`/api/v1/platform/governance/hierarchy${query}`);
+}
+
+export function getGovernanceRoleMatrix() {
+  return apiRequest<{ tiers: Record<string, Record<string, boolean>> }>(
+    "/api/v1/platform/governance/role-matrix",
+  );
+}
+
+export function upsertGovernanceSetting(input: {
+  scopeType: "platform" | "hospital" | "branch" | "department";
+  scopeId: string;
+  settingKey: string;
+  settingValue: unknown;
+  changeReason: string;
+}) {
+  return apiRequest<SettingVersion>("/api/v1/platform/governance/settings", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getSettingHistory(key: string) {
+  return apiRequest<{ key: string; versions: SettingVersion[] }>(
+    `/api/v1/platform/governance/settings/${encodeURIComponent(key)}/history`,
+  );
+}
+
+export function createGovernanceOverride(input: {
+  branchId: string;
+  departmentId?: number | null;
+  roleCode: string;
+  resource: string;
+  action: string;
+  effect: "allow" | "deny";
+  reason: string;
+}) {
+  return apiRequest<Record<string, unknown>>("/api/v1/platform/governance/overrides", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function proposeCatalogueItem(input: {
+  branchId?: string;
+  code: string;
+  name: string;
+  category?: string;
+  unitPriceCents: number;
+}) {
+  return apiRequest<{ id: string; code: string; name: string; status: string }>(
+    "/api/v1/platform/governance/catalogue",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function approveCatalogueItem(itemId: string) {
+  return apiRequest<{ id: string; status: string }>(
+    `/api/v1/platform/governance/catalogue/${encodeURIComponent(itemId)}/approve`,
+    { method: "POST" },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// D1-06: Platform & HR — Requisition -> Hire & Employee Master
+// ---------------------------------------------------------------------------
+export interface HrEmployee {
+  id: string;
+  employeeCode: string;
+  offerId: string | null;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  roleCode: string;
+  staffCategory: string;
+  branchId: string;
+  departmentId: number | null;
+  joiningDate: string | null;
+  status: string;
+}
+
+export interface HrChecklistItem {
+  id: string;
+  itemKey: string;
+  itemLabel: string;
+  isCompleted: boolean;
+  completedBy: string | null;
+  completedAt: string | null;
+}
+
+export function createHrRequisition(input: {
+  branchId?: string;
+  departmentId?: number | null;
+  roleCode: string;
+  title: string;
+  headcount?: number;
+  justification?: string;
+}) {
+  return apiRequest<{ id: string; status: string; title: string; role_code: string }>(
+    "/api/v1/platform/hr/requisitions",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function approveHrRequisition(requisitionId: string, decision: "Approved" | "Rejected") {
+  return apiRequest<{ id: string; status: string }>(
+    `/api/v1/platform/hr/requisitions/${encodeURIComponent(requisitionId)}/approve`,
+    { method: "POST", body: JSON.stringify({ decision }) },
+  );
+}
+
+export function createHrVacancy(input: { requisitionId: string; title?: string }) {
+  return apiRequest<{ id: string; status: string; title: string }>(
+    "/api/v1/platform/hr/vacancies",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function addHrApplicant(input: {
+  vacancyId: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  notes?: string;
+}) {
+  return apiRequest<{ id: string; full_name: string; stage: string }>(
+    "/api/v1/platform/hr/applicants",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function recordHrInterview(input: {
+  applicantId: string;
+  scheduledAt: string;
+  score?: number | null;
+  feedback?: string;
+  recommendation?: string;
+}) {
+  return apiRequest<{ id: string; recommendation: string }>(
+    "/api/v1/platform/hr/interviews",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function createHrOffer(input: {
+  applicantId: string;
+  branchId?: string;
+  departmentId?: number | null;
+  roleCode: string;
+  salaryCents: number;
+  joiningDate: string;
+}) {
+  return apiRequest<{ id: string; status: string }>(
+    "/api/v1/platform/hr/offers",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function approveHrOfferAndHire(offerId: string) {
+  return apiRequest<{
+    employee: { id: string; employee_code: string; full_name: string; staff_category: string };
+    checklist: Array<{ id: string; item_key: string; item_label: string; is_completed: boolean }>;
+  }>(`/api/v1/platform/hr/offers/${encodeURIComponent(offerId)}/approve`, { method: "POST" });
+}
+
+export function listHrEmployees(params?: { branchId?: string; staffCategory?: string }) {
+  const qs = new URLSearchParams();
+  if (params?.branchId) qs.set("branchId", params.branchId);
+  if (params?.staffCategory) qs.set("staffCategory", params.staffCategory);
+  const query = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<{ employees: HrEmployee[] }>(`/api/v1/platform/hr/employees${query}`);
+}
+
+export function getHrEmployeeChecklist(employeeId: string) {
+  return apiRequest<{ employeeId: string; items: HrChecklistItem[] }>(
+    `/api/v1/platform/hr/employees/${encodeURIComponent(employeeId)}/checklist`,
+  );
 }

@@ -10,6 +10,7 @@ import { D2PatientPortal } from "./components/D2PatientPortal";
 import { D5RoleWorkspace, EnhancedCashierPanel } from "./components/D5Workspaces";
 import { D3ClinicalWorkspace } from "./components/D3ClinicalWorkspace";
 import { LiveOnboardingPanel } from "./components/PlatformAdminPanel";
+import { PlatformSuitePanel } from "./components/PlatformSuitePanel";
 import type { D2ActorHeaders } from "./api/d2";
 import {
   notificationPermission,
@@ -1022,7 +1023,7 @@ function Workspace({
       setAutoDeletedCount((c) => c + data.autoDeleted.length);
       notify(
         "6-month auto-delete completed",
-        `Removed ${data.autoDeleted.length} expired file(s) from Neon Postgres.`,
+        `Removed ${data.autoDeleted.length} expired file(s).`,
       );
     }
   }
@@ -1417,11 +1418,11 @@ function Workspace({
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1140px] px-4 py-5 sm:px-6 sm:py-6">
+      <div className="mx-auto max-w-[1140px] px-4 py-3.5 sm:px-6 sm:py-4">
         {d5ActiveHash && ["Finance", "Insurance", "Dietitian", "Kitchen", "Housekeeping", "Laundry", "Maintenance", "Security", "Logistics"].includes(role) ? (
           <D5RoleWorkspace role={role} location={location} />
         ) : section === null ? (
-          <div className="mx-auto grid max-w-[900px] gap-4">
+          <div className="mx-auto grid max-w-[1060px] gap-3">
             {/* Calm personalized header */}
             <div className="grid justify-items-center gap-1.5 text-center">
               <p className="inline-flex items-center gap-2 rounded-full border border-[#c9d8c8] bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
@@ -1469,7 +1470,7 @@ function Workspace({
             {/* Quick tile search */}
             {tabs.length > 6 && (
               <div className="mx-auto w-full max-w-[340px]">
-                <div className="flex h-11 items-center gap-2.5 rounded-full border border-line bg-white px-4 shadow-[0_2px_8px_rgba(37,42,38,0.04)] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+                <div className="flex h-10 items-center gap-2.5 rounded-full border border-line bg-white px-4 shadow-[0_2px_8px_rgba(37,42,38,0.04)] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
                   <Icon name="search" size={16} />
                   <input
                     type="search"
@@ -1506,13 +1507,13 @@ function Workspace({
                 );
               }
               return (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
                   {filteredTabs.map((tab) => (
                     <button
                       key={tab}
                       type="button"
                       onClick={() => selectSection(tab)}
-                      className="group flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-2xl border border-line bg-white px-3 py-3.5 text-center shadow-[0_2px_10px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_12px_24px_rgba(40,107,74,0.11)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                      className="group flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-line bg-white px-2.5 py-2.5 text-center shadow-[0_2px_10px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_12px_24px_rgba(40,107,74,0.11)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                     >
                       <TileArt name={tab} />
                       <strong className="text-[13px] font-semibold leading-tight tracking-[-0.01em] text-ink">
@@ -1954,6 +1955,7 @@ function Workspace({
                         mode="staff"
                         onCreated={(msg) => setToast(msg)}
                       />
+                      <PlatformSuitePanel />
                     </div>
                   )}
                   {area === "Admissions" && (

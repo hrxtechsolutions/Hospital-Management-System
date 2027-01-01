@@ -293,7 +293,7 @@ export default function FilesPanel({
             <p className="mt-4 rounded-lg bg-canvas px-3 py-2.5 text-xs text-muted">
               Sample record created without an attached PDF binary. Upload a real file via{" "}
               <strong className="text-ink">+ Upload file</strong> to store and download the exact
-              document from Neon Postgres.
+              document securely.
             </p>
           )}
 

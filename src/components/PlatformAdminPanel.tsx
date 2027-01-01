@@ -77,7 +77,7 @@ export function LiveOnboardingPanel({
     setFeedback(null);
     try {
       const created = await createLiveDepartment({ name: deptName, categoryName, workflow });
-      const msg = `Added department ${created.code} · ${created.name} to Neon Postgres.`;
+      const msg = `Added department ${created.code} · ${created.name}.`;
       setFeedback({ kind: "ok", text: msg });
       setDeptName("");
       onCreated?.(msg);
@@ -97,13 +97,13 @@ export function LiveOnboardingPanel({
         <div>
           <h3 className="text-sm font-semibold text-ink">
             {mode === "staff"
-              ? "Add Live Staff / Doctor Account (DB-Backed)"
-              : "Add New Department (DB-Backed)"}
+              ? "Add Staff or Doctor Account"
+              : "Add New Department"}
           </h3>
           <p className="text-xs text-muted">
             {mode === "staff"
-              ? "Persists directly into Neon Postgres (scrypt password) so the new candidate can log in immediately."
-              : "Saves a new department directly into the live 195+ department directory."}
+              ? "Creates an active login immediately so the new team member can sign in."
+              : "Adds a new department directly to the hospital directory."}
           </p>
         </div>
         <button
