@@ -6,6 +6,7 @@ import pg from "pg";
 import { createD5Router } from "./d5-routes.mjs";
 import { createD501Router } from "./d5-01-routes.mjs";
 import { createD2Router } from "./d2-patient-opd.mjs";
+import { createD3Router } from "./d3-clinical-ipd.mjs";
 import { requestIdMiddleware, sendSuccess, sendError, errorHandler } from "./core/http.mjs";
 import { createEventEnvelope } from "./core/events.mjs";
 import { createRouteRegistry } from "./core/route-registry.mjs";
@@ -95,6 +96,8 @@ function broadcastDomainEvent(options) {
 
 // Mount D2 Patient, MRN, OPD Queue, Encounters & Portal routes after pool/broadcast init
 app.use("/api", createD2Router(pool, broadcast));
+// Mount D3 Clinical & IPD routes (Emergency, Admissions, Beds, Nursing, OT, ICU, Discharge)
+app.use("/api", createD3Router(pool, broadcast));
 
 function hashPassword(pw) {
   return hashPasswordScrypt(pw);
