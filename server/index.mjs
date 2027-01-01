@@ -64,6 +64,15 @@ import {
   approveServiceCatalogueItem,
   getLocationHierarchy,
 } from "./core/governance-service.mjs";
+import {
+  createRequisition,
+  approveRequisition,
+  createVacancy,
+  addApplicant,
+  recordInterview,
+  createOffer,
+  approveOfferAndHire,
+} from "./core/hr-service.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -1188,6 +1197,142 @@ app.post("/api/v1/platform/governance/catalogue/:id/approve", requireAuth(), asy
     });
     if (!result.ok) return sendError(res, result.code, result.error);
     return sendSuccess(res, result.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+// D1-06: Platform & HR — Requisition -> Vacancy -> Applicant -> Interview -> Offer -> Hire
+app.post("/api/v1/platform/hr/requisitions", requireAuth(), async (req, res) => {
+  try {
+    const r = await createRequisition(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/requisitions/:id/approve", requireAuth(), async (req, res) => {
+  try {
+    const r = await approveRequisition(pool, {
+      requisitionId: req.params.id,
+      approverUserId: req.auth?.userId,
+      approverRole: req.auth?.role,
+      decision: req.body?.decision || "Approved",
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/vacancies", requireAuth(), async (req, res) => {
+  try {
+    const r = await createVacancy(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/applicants", requireAuth(), async (req, res) => {
+  try {
+    const r = await addApplicant(pool, req.body || {});
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/interviews", requireAuth(), async (req, res) => {
+  try {
+    const r = await recordInterview(pool, {
+      ...req.body,
+      interviewerUserId: req.body?.interviewerUserId || req.auth?.userId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/offers", requireAuth(), async (req, res) => {
+  try {
+    const r = await createOffer(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/offers/:id/approve", requireAuth(), async (req, res) => {
+  try {
+    const r = await approveOfferAndHire(pool, {
+      offerId: req.params.id,
+      approverUserId: req.auth?.userId,
+      approverRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/employees", requireAuth(), async (req, res) => {
+  try {
+    const branchId = req.query.branchId ? String(req.query.branchId) : null;
+    const category = req.query.staffCategory ? String(req.query.staffCategory) : null;
+    const rows = await pool.query(
+      `SELECT id, employee_code AS "employeeCode", offer_id AS "offerId", full_name AS "fullName",
+              email, phone, role_code AS "roleCode", staff_category AS "staffCategory",
+              branch_id AS "branchId", department_id AS "departmentId", joining_date AS "joiningDate", status
+       FROM hr_employees
+       WHERE ($1::text IS NULL OR branch_id = $1)
+         AND ($2::text IS NULL OR staff_category = $2)
+       ORDER BY created_at DESC`,
+      [branchId, category],
+    );
+    return sendSuccess(res, { employees: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/employees/:id/checklist", requireAuth(), async (req, res) => {
+  try {
+    const rows = await pool.query(
+      `SELECT id, item_key AS "itemKey", item_label AS "itemLabel", is_completed AS "isCompleted",
+              completed_by AS "completedBy", completed_at AS "completedAt"
+       FROM hr_onboarding_checklists
+       WHERE employee_id = $1
+       ORDER BY created_at ASC`,
+      [req.params.id],
+    );
+    return sendSuccess(res, { employeeId: req.params.id, items: rows.rows });
   } catch (err) {
     return sendError(res, "INTERNAL_ERROR", err.message);
   }
