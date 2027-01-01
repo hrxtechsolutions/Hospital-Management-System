@@ -41,6 +41,12 @@ import {
   consumePasswordResetToken,
   getClientMeta,
 } from "./core/session-service.mjs";
+import {
+  createStaffCandidate,
+  createDepartmentRecord,
+  updateUserStatus,
+  updateUserRole,
+} from "./core/onboarding-service.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -835,6 +841,86 @@ app.post(
         metadata: { count },
       });
       return sendSuccess(res, { userId: targetUserId, revokedSessions: count });
+    } catch (err) {
+      return sendError(res, "INTERNAL_ERROR", err.message);
+    }
+  },
+);
+
+app.post(
+  "/api/v1/platform/staff",
+  requirePermission("users", "create"),
+  async (req, res) => {
+    try {
+      const result = await createStaffCandidate(pool, {
+        ...req.body,
+        actorUserId: req.auth?.userId || "system",
+        actorRole: req.auth?.role || "Admin",
+        requestId: req.requestId,
+      });
+      if (!result.ok) return sendError(res, result.code, result.error);
+      broadcast("update", { resource: "users", id: result.data.userId });
+      return sendSuccess(res, result.data, 201);
+    } catch (err) {
+      return sendError(res, "INTERNAL_ERROR", err.message);
+    }
+  },
+);
+
+app.post(
+  "/api/v1/platform/departments",
+  requirePermission("departments", "create"),
+  async (req, res) => {
+    try {
+      const result = await createDepartmentRecord(pool, {
+        ...req.body,
+        actorUserId: req.auth?.userId || "system",
+        actorRole: req.auth?.role || "Admin",
+        requestId: req.requestId,
+      });
+      if (!result.ok) return sendError(res, result.code, result.error);
+      broadcast("update", { resource: "departments", id: result.data.id });
+      return sendSuccess(res, result.data, 201);
+    } catch (err) {
+      return sendError(res, "INTERNAL_ERROR", err.message);
+    }
+  },
+);
+
+app.patch(
+  "/api/v1/platform/users/:id/status",
+  requirePermission("users", "update"),
+  async (req, res) => {
+    try {
+      const result = await updateUserStatus(pool, {
+        userId: req.params.id,
+        status: req.body?.status,
+        actorUserId: req.auth?.userId || "system",
+        actorRole: req.auth?.role || "Admin",
+        requestId: req.requestId,
+      });
+      if (!result.ok) return sendError(res, result.code, result.error);
+      return sendSuccess(res, result.data);
+    } catch (err) {
+      return sendError(res, "INTERNAL_ERROR", err.message);
+    }
+  },
+);
+
+app.patch(
+  "/api/v1/platform/users/:id/role",
+  requirePermission("users", "update"),
+  async (req, res) => {
+    try {
+      const result = await updateUserRole(pool, {
+        userId: req.params.id,
+        role: req.body?.role,
+        actorUserId: req.auth?.userId || "system",
+        actorRole: req.auth?.role || "Admin",
+        requestId: req.requestId,
+      });
+      if (!result.ok) return sendError(res, result.code, result.error);
+      return sendSuccess(res, result.data);
     } catch (err) {
       return sendError(res, "INTERNAL_ERROR", err.message);
     }
