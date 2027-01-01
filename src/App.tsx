@@ -413,11 +413,14 @@ function RecordTable({
       <tbody className="block md:table-row-group">
         {rows.map((row, index) => {
           const info = describe(db, area, row);
-          const display = appointments ? info[0][1] : row.name;
-          if (appointments) info[0] = ["Visit type", row.name];
+          const display = String(
+            (appointments ? info[0]?.[1] : row.name) ?? row.name ?? row.id ?? "?",
+          );
+          if (appointments) info[0] = ["Visit type", String(row.name ?? "")];
           const initials = display
             .replace(/^Dr\.\s*/, "")
             .split(/\s+/)
+            .filter(Boolean)
             .slice(0, 2)
             .map((w) => w[0])
             .join("")

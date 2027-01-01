@@ -38,6 +38,10 @@ export function subscribeEvents(onUpdate: (resource: string) => void): () => voi
         onUpdate("all");
       }
     });
+    // Avoid infinite 404 retry spam on static/serverless hosts without SSE
+    source.onerror = () => {
+      source.close();
+    };
     return () => source.close();
   } catch {
     return () => {};
