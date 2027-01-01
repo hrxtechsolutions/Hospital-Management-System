@@ -8,6 +8,8 @@ import { D2PatientWorkspace } from "./components/D2PatientWorkspace";
 import { D2OpdWorkspace } from "./components/D2OpdWorkspace";
 import { D2PatientPortal } from "./components/D2PatientPortal";
 import { D5RoleWorkspace, EnhancedCashierPanel } from "./components/D5Workspaces";
+import { D3ClinicalWorkspace } from "./components/D3ClinicalWorkspace";
+import { LiveOnboardingPanel } from "./components/PlatformAdminPanel";
 import type { D2ActorHeaders } from "./api/d2";
 import {
   notificationPermission,
@@ -1749,7 +1751,14 @@ function Workspace({
                 }}
               />
             ) : section === "Departments" ? (
-              <DepartmentsPanel
+              <>
+                {role === "Admin" && (
+                  <LiveOnboardingPanel
+                    mode="department"
+                    onCreated={(msg) => setToast(msg)}
+                  />
+                )}
+                <DepartmentsPanel
                 role={role}
                 location={location}
                 onOpenModule={(mod, deptName) => {
@@ -1786,6 +1795,7 @@ function Workspace({
                   notify("Approval request sent", `Sent ${dept.name} request to Approvals.`);
                 }}
               />
+              </>
             ) : section === "Operations" ? (
               activeDesk === "Visit queue" ? (
                 <D2OpdWorkspace actor={d2Actor} doctors={db.Doctors} />
@@ -1952,6 +1962,19 @@ function Workspace({
             ) : (
               area && (
                 <>
+                  {area === "Users" && role === "Admin" && (
+                    <div className="p-4 pb-0">
+                      <LiveOnboardingPanel
+                        mode="staff"
+                        onCreated={(msg) => setToast(msg)}
+                      />
+                    </div>
+                  )}
+                  {area === "Admissions" && (
+                    <div className="p-4 pb-0">
+                      <D3ClinicalWorkspace actor={d2Actor} />
+                    </div>
+                  )}
                   {kinds && (
                     <div className="flex flex-wrap gap-1 border-b border-line bg-canvas/50 px-3 py-2">
                       {kinds.map((kind) => (
