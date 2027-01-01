@@ -47,6 +47,14 @@ import {
   updateUserStatus,
   updateUserRole,
 } from "./core/onboarding-service.mjs";
+import {
+  loadActorScope,
+  hasActiveEmergencyAccess,
+  evaluateScopedRequest,
+  grantEmergencyAccess,
+  reviewEmergencyAccess,
+  canReceiveScopedEvent,
+} from "./core/scope-guard.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -80,15 +88,18 @@ export function verifySessionToken(cookieHeader) {
   return verifyToken(cookieHeader, SESSION_SECRET);
 }
 
-// Simple SSE hub for real-time updates across connected browser tabs
-const sseClients = new Set();
+// Scoped SSE hub for real-time updates across connected browser tabs
+const sseClients = new Set(); // stores { res, actorScope }
 function broadcast(event, payload = {}) {
   const data = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
-  for (const res of sseClients) {
+  for (const client of sseClients) {
+    if (event === "domain-event" && client.actorScope) {
+      if (!canReceiveScopedEvent(client.actorScope, payload)) continue;
+    }
     try {
-      res.write(data);
+      client.res.write(data);
     } catch {
-      sseClients.delete(res);
+      sseClients.delete(client);
     }
   }
 }
@@ -109,14 +120,26 @@ function hashPassword(pw) {
   return hashPasswordScrypt(pw);
 }
 
-app.get("/api/events", (req, res) => {
+app.get("/api/events", async (req, res) => {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders?.();
   res.write(`event: connected\ndata: {"ok":true}\n\n`);
-  sseClients.add(res);
-  req.on("close", () => sseClients.delete(res));
+
+  let actorScope = null;
+  try {
+    const session = await validateDbSession(pool, verifySessionToken(req.headers.cookie));
+    if (session) {
+      actorScope = await loadActorScope(pool, session.userId, session.role);
+    }
+  } catch {
+    // Keep anonymous legacy update channel non-crashing; domain-event remains filtered.
+  }
+
+  const client = { res, actorScope };
+  sseClients.add(client);
+  req.on("close", () => sseClients.delete(client));
 });
 
 app.get("/api/health", async (_req, res) => {
@@ -926,6 +949,105 @@ app.patch(
     }
   },
 );
+
+// D1-04: Reason/time-limited audited emergency break-glass access & review
+app.post("/api/v1/platform/emergency-access/grant", requireAuth(), async (req, res) => {
+  try {
+    const session = await validateDbSession(pool, verifySessionToken(req.headers.cookie));
+    if (!session) return sendError(res, "UNAUTHORIZED", "Active DB session required.");
+    const result = await grantEmergencyAccess(pool, {
+      userId: session.userId,
+      userRole: session.role,
+      patientId: req.body?.patientId,
+      branchId: req.body?.branchId || "BRN-001",
+      reason: req.body?.reason,
+      durationMinutes: req.body?.durationMinutes,
+      requestId: req.requestId,
+    });
+    if (!result.ok) return sendError(res, result.code, result.error);
+    return sendSuccess(res, result.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get(
+  "/api/v1/platform/emergency-access/review-queue",
+  requirePermission("audit_logs", "read"),
+  async (_req, res) => {
+    try {
+      const rows = await pool.query(
+        `SELECT id, user_id AS "userId", user_role AS "userRole", patient_id AS "patientId",
+                branch_id AS "branchId", reason, granted_at AS "grantedAt", expires_at AS "expiresAt",
+                revoked_at AS "revokedAt", reviewed_by AS "reviewedBy", review_status AS "reviewStatus",
+                review_notes AS "reviewNotes"
+         FROM emergency_access_grants
+         ORDER BY granted_at DESC
+         LIMIT 100`,
+      );
+      return sendSuccess(res, { grants: rows.rows });
+    } catch (err) {
+      return sendError(res, "INTERNAL_ERROR", err.message);
+    }
+  },
+);
+
+app.post(
+  "/api/v1/platform/emergency-access/:id/review",
+  requirePermission("audit_logs", "read"),
+  async (req, res) => {
+    try {
+      const session = await validateDbSession(pool, verifySessionToken(req.headers.cookie));
+      if (!session) return sendError(res, "UNAUTHORIZED", "Active DB session required.");
+      const result = await reviewEmergencyAccess(pool, {
+        grantId: req.params.id,
+        reviewerUserId: session.userId,
+        reviewerRole: session.role,
+        reviewStatus: req.body?.reviewStatus,
+        reviewNotes: req.body?.reviewNotes,
+        requestId: req.requestId,
+      });
+      if (!result.ok) return sendError(res, result.code, result.error);
+      return sendSuccess(res, result.data);
+    } catch (err) {
+      return sendError(res, "INTERNAL_ERROR", err.message);
+    }
+  },
+);
+
+app.post("/api/v1/platform/scope/check", requireAuth(), async (req, res) => {
+  try {
+    const session = await validateDbSession(pool, verifySessionToken(req.headers.cookie));
+    if (!session) return sendError(res, "UNAUTHORIZED", "Active DB session required.");
+    const { resource, action = "read", target = {} } = req.body || {};
+    if (!resource) return sendError(res, "VALIDATION_ERROR", "resource is required.");
+
+    const actorScope = await loadActorScope(pool, session.userId, session.role);
+    const emergencyGrant = target.patientId
+      ? await hasActiveEmergencyAccess(pool, {
+          userId: session.userId,
+          patientId: target.patientId,
+          branchId: target.branchId || null,
+        })
+      : null;
+
+    const decision = evaluateScopedRequest({ actorScope, resource, action, target, emergencyGrant });
+    if (!decision.allowed) {
+      await recordAuthAudit(pool, {
+        requestId: req.requestId,
+        actorUserId: session.userId,
+        actorRole: session.role,
+        entityId: String(target.patientId || resource),
+        action: "scope_access_denied",
+        metadata: { resource, requestedAction: action, branchId: target.branchId || null, reason: decision.reason },
+      });
+      return sendError(res, "FORBIDDEN", decision.reason, { resource, action });
+    }
+    return sendSuccess(res, decision);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
 
 app.use("/api/d5", createD5Router(pool, broadcast, verifySessionToken));
 app.use("/api/d5/v1", createD501Router(pool, verifySessionToken));
