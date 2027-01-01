@@ -105,7 +105,7 @@ export const TEXTAREA_CLS =
   "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition-colors focus:border-primary";
 
 export const PRIMARY_BTN_CLS =
-  "inline-flex min-h-9 items-center justify-center rounded-lg bg-primary px-3.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-10 items-center justify-center rounded-lg bg-primary px-3.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-9";
 
 export const SECONDARY_BTN_CLS =
-  "inline-flex min-h-9 items-center justify-center rounded-lg border border-line bg-white px-3 text-xs font-semibold text-ink hover:bg-primary-soft hover:text-primary disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-10 items-center justify-center rounded-lg border border-line bg-white px-3 text-xs font-semibold text-ink hover:bg-primary-soft hover:text-primary disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-9";

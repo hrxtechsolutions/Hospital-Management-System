@@ -1364,7 +1364,7 @@ function Workspace({
               setQuery("");
               setToast(`Switched to ${nextLoc} — showing ${nextLoc} tiles & data.`);
             }}
-            className="h-9 rounded border border-white/25 bg-[#194430] px-2.5 text-xs font-medium text-white outline-none focus:border-white"
+            className="h-9 max-w-[145px] truncate rounded border border-white/25 bg-[#194430] px-2.5 text-xs font-medium text-white outline-none focus:border-white sm:max-w-none"
           >
             {locationsByRole[role].map((loc) => (
               <option key={loc} value={loc} className="bg-[#194430] text-white">

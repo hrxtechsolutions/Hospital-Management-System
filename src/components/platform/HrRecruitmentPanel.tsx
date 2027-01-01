@@ -294,12 +294,12 @@ export function HrRecruitmentPanel() {
               <button type="submit" disabled={busy} className={PRIMARY_BTN_CLS}>
                 Create Requisition
               </button>
-              <div className="mt-1 flex gap-2 border-t border-line/70 pt-2.5">
+              <div className="mt-1 flex flex-wrap gap-2 border-t border-line/70 pt-2.5">
                 <input
                   placeholder="REQ ID to approve"
                   value={reqId}
                   onChange={(e) => setReqId(e.target.value)}
-                  className="h-9 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary"
+                  className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary sm:min-h-9"
                 />
                 <button
                   type="button"
@@ -427,12 +427,12 @@ export function HrRecruitmentPanel() {
               <button type="submit" disabled={busy} className={PRIMARY_BTN_CLS}>
                 Create Offer
               </button>
-              <div className="mt-1 flex gap-2 border-t border-line/70 pt-2.5">
+              <div className="mt-1 flex flex-wrap gap-2 border-t border-line/70 pt-2.5">
                 <input
                   placeholder="Offer ID (OFR-...)"
                   value={offerId}
                   onChange={(e) => setOfferId(e.target.value)}
-                  className="h-9 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary"
+                  className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary sm:min-h-9"
                 />
                 <button
                   type="button"

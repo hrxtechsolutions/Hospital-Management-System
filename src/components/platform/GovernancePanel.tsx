@@ -342,7 +342,7 @@ export function GovernancePanel() {
               placeholder="Item ID to approve"
               value={lastCatId}
               onChange={(e) => setLastCatId(e.target.value)}
-              className="h-9 min-w-[160px] flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary"
+              className="min-h-10 w-full rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary sm:min-h-9 sm:w-auto sm:min-w-[160px] sm:flex-1"
             />
             <button
               type="button"
