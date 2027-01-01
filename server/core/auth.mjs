@@ -49,6 +49,10 @@ export function verifyPassword(password, storedHash) {
   return { valid, needsRehash: valid };
 }
 
+export function hashToken(rawToken) {
+  return crypto.createHash("sha256").update(String(rawToken || "")).digest("hex");
+}
+
 export function signSessionToken(payload, secret) {
   const data = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const sig = crypto.createHmac("sha256", secret).update(data).digest("base64url");

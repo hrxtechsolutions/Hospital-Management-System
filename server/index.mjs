@@ -17,6 +17,29 @@ import {
 } from "./core/auth.mjs";
 import { attachSession, requireAuth, requirePermission } from "./core/rbac-middleware.mjs";
 import { runOutboxRelayOnce, startOutboxRelay } from "./core/outbox-relay.mjs";
+import { createRateLimiter } from "./core/rate-limit.mjs";
+import {
+  PRIVILEGED_MFA_ROLES,
+  generateTotpSecret,
+  verifyTotpCode,
+  buildOtpAuthUri,
+  generateBackupCodes,
+  hashBackupCode,
+} from "./core/mfa.mjs";
+import {
+  getAvailableRoles,
+  recordAuthAudit,
+  recordFailedLogin,
+  clearFailedLogins,
+  createDbSession,
+  validateDbSession,
+  revokeDbSession,
+  revokeAllUserSessions,
+  switchSessionActiveRole,
+  issuePasswordResetToken,
+  consumePasswordResetToken,
+  getClientMeta,
+} from "./core/session-service.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -412,90 +435,408 @@ registry.register(
 
 registry.mount(app);
 
-app.post("/api/auth/login", async (req, res) => {
+const authRateLimiter = createRateLimiter({ windowMs: 60_000, max: 15 });
+
+function authCookieHeaders(token, csrfToken) {
+  const secureFlag = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return [
+    `hms_session=${token}; HttpOnly; Path=/; SameSite=Lax${secureFlag}`,
+    `hms_csrf=${csrfToken}; Path=/; SameSite=Lax${secureFlag}`,
+  ];
+}
+
+app.post("/api/auth/login", authRateLimiter.middleware, async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) {
-    return res.status(400).json({ ok: false, error: "Email and password are required." });
+    return sendError(res, "VALIDATION_ERROR", "Email and password are required.");
   }
   const cleanEmail = String(email).trim().toLowerCase();
   const plainPassword = String(password);
   try {
     const userRes = await pool.query(
-      `SELECT id, name, email, role, password_hash, status FROM users WHERE LOWER(email) = $1 LIMIT 1`,
+      `SELECT id, name, email, role, password_hash, status,
+              failed_login_attempts, locked_until, token_version, mfa_enabled
+       FROM users WHERE LOWER(email) = $1 LIMIT 1`,
       [cleanEmail],
     );
     if (userRes.rowCount === 0) {
-      return res.status(401).json({ ok: false, error: "Invalid email or password." });
+      await recordAuthAudit(pool, {
+        requestId: req.requestId,
+        actorRole: "Anonymous",
+        entityId: cleanEmail,
+        action: "login_failed",
+        metadata: { reason: "unknown_email" },
+      });
+      return sendError(res, "UNAUTHORIZED", "Invalid email or password.");
     }
     const u = userRes.rows[0];
     if (u.status === "Locked" || u.status === "Inactive") {
-      return res.status(403).json({ ok: false, error: "This account is locked. Contact your administrator." });
+      return sendError(res, "FORBIDDEN", "This account is locked. Contact your administrator.");
     }
+    if (u.locked_until && new Date(u.locked_until).getTime() > Date.now()) {
+      const waitMin = Math.max(1, Math.ceil((new Date(u.locked_until).getTime() - Date.now()) / 60_000));
+      return sendError(res, "FORBIDDEN", `Account temporarily locked due to failed logins. Try again in ${waitMin} minute(s).`);
+    }
+
     const check = verifyPassword(plainPassword, u.password_hash);
     if (!check.valid) {
-      return res.status(401).json({ ok: false, error: "Invalid email or password." });
+      const lockState = await recordFailedLogin(pool, u.id, u.failed_login_attempts);
+      await recordAuthAudit(pool, {
+        requestId: req.requestId,
+        actorUserId: u.id,
+        actorRole: u.role,
+        entityId: u.id,
+        action: lockState.locked ? "account_locked" : "login_failed",
+        metadata: { attempts: lockState.attempts },
+      });
+      if (lockState.locked) {
+        return sendError(res, "FORBIDDEN", `Too many failed attempts. Account locked for ${lockState.lockoutMinutes} minutes.`);
+      }
+      return sendError(res, "UNAUTHORIZED", "Invalid email or password.");
     }
-    // Transparently upgrade legacy SHA-256 demo hashes to salted scrypt
+
     if (check.needsRehash) {
       const upgradedHash = hashPasswordScrypt(plainPassword);
-      await pool.query(`UPDATE users SET password_hash = $1, updated_at = NOW(), updated_by = 'auth-upgrade' WHERE id = $2`, [
-        upgradedHash,
-        u.id,
-      ]);
+      await pool.query(
+        `UPDATE users SET password_hash = $1, updated_at = NOW(), updated_by = 'auth-upgrade' WHERE id = $2`,
+        [upgradedHash, u.id],
+      );
     }
-    const csrfToken = crypto.randomBytes(24).toString("hex");
-    const token = signSessionToken({
-      userId: u.id,
-      name: u.name,
-      email: u.email,
-      role: u.role,
-      csrf: csrfToken,
-      iat: Date.now(),
-      exp: Date.now() + 8 * 3600 * 1000,
+
+    await clearFailedLogins(pool, u.id);
+
+    // If MFA is enrolled for this user, issue a short-lived MFA challenge token
+    if (u.mfa_enabled) {
+      const mfaChallenge = signSessionToken(
+        { kind: "mfa_challenge", userId: u.id, email: u.email, role: u.role, exp: Date.now() + 5 * 60_000 },
+        SESSION_SECRET,
+      );
+      return res.status(200).json({
+        ok: true,
+        mfaRequired: true,
+        mfaChallenge,
+        role: u.role,
+        email: u.email,
+      });
+    }
+
+    const availableRoles = await getAvailableRoles(pool, u.id, u.role);
+    const { token, csrfToken, sessionId } = await createDbSession(pool, {
+      user: u,
+      activeRole: u.role,
+      availableRoles,
+      secret: SESSION_SECRET,
+      req,
     });
-    const secureFlag = process.env.NODE_ENV === "production" ? "; Secure" : "";
-    res.setHeader("Set-Cookie", [
-      `hms_session=${token}; HttpOnly; Path=/; SameSite=Lax${secureFlag}`,
-      `hms_csrf=${csrfToken}; Path=/; SameSite=Lax${secureFlag}`,
+
+    res.setHeader("Set-Cookie", authCookieHeaders(token, csrfToken));
+    await pool.query(`INSERT INTO activity_logs (role, event) VALUES ($1, $2)`, [
+      u.role,
+      `Signed in · ${u.email}`,
     ]);
-    await pool.query(
-      `INSERT INTO activity_logs (role, event) VALUES ($1, $2)`,
-      [u.role, `Signed in · ${u.email}`],
-    );
+    await recordAuthAudit(pool, {
+      requestId: req.requestId,
+      actorUserId: u.id,
+      actorRole: u.role,
+      entityId: u.id,
+      action: "login_success",
+      metadata: { sessionId, activeRole: u.role },
+    });
+
     res.json({
       ok: true,
       role: u.role,
-      user: { id: u.id, name: u.name, email: u.email, role: u.role },
+      availableRoles,
+      user: { id: u.id, name: u.name, email: u.email, role: u.role, mfaEnabled: Boolean(u.mfa_enabled) },
       csrfToken,
     });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    return sendError(res, "INTERNAL_ERROR", err.message);
   }
 });
 
-app.get("/api/auth/me", (req, res) => {
-  const session = verifySessionToken(req.headers.cookie);
-  if (!session) {
-    return res.status(401).json({ ok: false, error: "Not authenticated." });
+app.get("/api/auth/me", async (req, res) => {
+  try {
+    const decoded = verifySessionToken(req.headers.cookie);
+    const session = await validateDbSession(pool, decoded);
+    if (!session) {
+      return sendError(res, "UNAUTHORIZED", "Not authenticated or session revoked.");
+    }
+    return res.json({
+      ok: true,
+      user: {
+        id: session.userId,
+        name: session.name,
+        email: session.email,
+        role: session.role,
+        availableRoles: session.availableRoles,
+        sessionId: session.sessionId,
+        expiresAt: session.expiresAt,
+      },
+    });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
   }
-  return res.json({
-    ok: true,
-    user: {
-      id: session.userId,
-      name: session.name,
-      email: session.email,
-      role: session.role,
-    },
-  });
 });
 
-app.post("/api/auth/logout", (_req, res) => {
+app.post("/api/auth/logout", async (req, res) => {
+  const decoded = verifySessionToken(req.headers.cookie);
+  if (decoded?.sid) {
+    await revokeDbSession(pool, decoded.sid, "logout").catch(() => {});
+    await recordAuthAudit(pool, {
+      requestId: req.requestId,
+      actorUserId: decoded.userId,
+      actorRole: decoded.role,
+      entityId: decoded.userId,
+      action: "logout",
+      metadata: { sessionId: decoded.sid },
+    });
+  }
   res.setHeader("Set-Cookie", [
     "hms_session=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax",
     "hms_csrf=; Path=/; Max-Age=0; SameSite=Lax",
   ]);
   res.json({ ok: true });
 });
+
+app.post("/api/auth/active-role", async (req, res) => {
+  try {
+    const decoded = verifySessionToken(req.headers.cookie);
+    const session = await validateDbSession(pool, decoded);
+    if (!session) return sendError(res, "UNAUTHORIZED", "Authentication required.");
+
+    const targetRole = String(req.body?.role || "").trim();
+    if (!targetRole) return sendError(res, "VALIDATION_ERROR", "Target role is required.");
+
+    const switched = await switchSessionActiveRole(pool, {
+      sessionId: session.sessionId,
+      userId: session.userId,
+      targetRole,
+      secret: SESSION_SECRET,
+    });
+    if (!switched.ok) {
+      return sendError(res, switched.status === 403 ? "FORBIDDEN" : "NOT_FOUND", switched.error);
+    }
+
+    res.setHeader("Set-Cookie", authCookieHeaders(switched.token, switched.csrfToken));
+    await recordAuthAudit(pool, {
+      requestId: req.requestId,
+      actorUserId: session.userId,
+      actorRole: targetRole,
+      entityId: session.userId,
+      action: "active_role_switched",
+      metadata: { from: session.role, to: targetRole, sessionId: session.sessionId },
+    });
+    return res.json({ ok: true, role: targetRole, availableRoles: session.availableRoles });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/auth/mfa/enroll", async (req, res) => {
+  try {
+    const decoded = verifySessionToken(req.headers.cookie);
+    const session = await validateDbSession(pool, decoded);
+    if (!session) return sendError(res, "UNAUTHORIZED", "Authentication required.");
+
+    const secretBase32 = generateTotpSecret();
+    const backupCodes = generateBackupCodes(6);
+    const backupHashes = backupCodes.map(hashBackupCode);
+
+    await pool.query(
+      `INSERT INTO auth_mfa_secrets (user_id, secret_base32, backup_code_hashes, enrolled_at, verified_at, updated_at)
+       VALUES ($1,$2,$3,NOW(),NULL,NOW())
+       ON CONFLICT (user_id) DO UPDATE SET
+         secret_base32 = EXCLUDED.secret_base32,
+         backup_code_hashes = EXCLUDED.backup_code_hashes,
+         verified_at = NULL,
+         updated_at = NOW()`,
+      [session.userId, secretBase32, backupHashes],
+    );
+
+    const otpauthUri = buildOtpAuthUri({ secretBase32, email: session.email });
+    return res.json({
+      ok: true,
+      secretBase32,
+      otpauthUri,
+      backupCodes,
+      privilegedRole: PRIVILEGED_MFA_ROLES.has(session.role),
+    });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/auth/mfa/verify", authRateLimiter.middleware, async (req, res) => {
+  const { code, mfaChallenge } = req.body || {};
+  if (!code) return sendError(res, "VALIDATION_ERROR", "6-digit verification code is required.");
+
+  try {
+    let userId = null;
+    let isLoginFlow = false;
+
+    if (mfaChallenge) {
+      const challenge = verifySessionToken(`hms_session=${mfaChallenge}`);
+      if (!challenge || challenge.kind !== "mfa_challenge") {
+        return sendError(res, "UNAUTHORIZED", "Invalid or expired MFA challenge.");
+      }
+      userId = challenge.userId;
+      isLoginFlow = true;
+    } else {
+      const session = await validateDbSession(pool, verifySessionToken(req.headers.cookie));
+      if (!session) return sendError(res, "UNAUTHORIZED", "Authentication required.");
+      userId = session.userId;
+    }
+
+    const secRes = await pool.query(
+      `SELECT secret_base32, backup_code_hashes FROM auth_mfa_secrets WHERE user_id = $1 LIMIT 1`,
+      [userId],
+    );
+    if (secRes.rowCount === 0) return sendError(res, "NOT_FOUND", "MFA is not enrolled for this account.");
+
+    const { secret_base32: secretBase32, backup_code_hashes: backupHashes } = secRes.rows[0];
+    let verified = verifyTotpCode(secretBase32, code);
+    let usedBackup = false;
+
+    if (!verified && Array.isArray(backupHashes)) {
+      const candidateHash = hashBackupCode(code);
+      if (backupHashes.includes(candidateHash)) {
+        verified = true;
+        usedBackup = true;
+        await pool.query(
+          `UPDATE auth_mfa_secrets SET backup_code_hashes = array_remove(backup_code_hashes, $1), updated_at = NOW() WHERE user_id = $2`,
+          [candidateHash, userId],
+        );
+      }
+    }
+
+    if (!verified) {
+      await recordAuthAudit(pool, {
+        requestId: req.requestId,
+        actorUserId: userId,
+        actorRole: "Anonymous",
+        entityId: userId,
+        action: "mfa_failed",
+      });
+      return sendError(res, "UNAUTHORIZED", "Invalid MFA verification code.");
+    }
+
+    await pool.query(`UPDATE auth_mfa_secrets SET verified_at = NOW(), updated_at = NOW() WHERE user_id = $1`, [userId]);
+    await pool.query(`UPDATE users SET mfa_enabled = TRUE, updated_at = NOW() WHERE id = $1`, [userId]);
+
+    if (!isLoginFlow) {
+      return res.json({ ok: true, mfaEnabled: true, usedBackup });
+    }
+
+    const userRes = await pool.query(`SELECT id, name, email, role, token_version FROM users WHERE id = $1 LIMIT 1`, [userId]);
+    const u = userRes.rows[0];
+    const availableRoles = await getAvailableRoles(pool, u.id, u.role);
+    const { token, csrfToken, sessionId } = await createDbSession(pool, {
+      user: u,
+      activeRole: u.role,
+      availableRoles,
+      secret: SESSION_SECRET,
+      req,
+    });
+    res.setHeader("Set-Cookie", authCookieHeaders(token, csrfToken));
+    await recordAuthAudit(pool, {
+      requestId: req.requestId,
+      actorUserId: u.id,
+      actorRole: u.role,
+      entityId: u.id,
+      action: "mfa_login_success",
+      metadata: { sessionId, usedBackup },
+    });
+    return res.json({
+      ok: true,
+      role: u.role,
+      availableRoles,
+      user: { id: u.id, name: u.name, email: u.email, role: u.role, mfaEnabled: true },
+      csrfToken,
+    });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/auth/password-reset/request", authRateLimiter.middleware, async (req, res) => {
+  const cleanEmail = String(req.body?.email || "").trim().toLowerCase();
+  if (!cleanEmail) return sendError(res, "VALIDATION_ERROR", "Email is required.");
+
+  try {
+    const userRes = await pool.query(`SELECT id, role FROM users WHERE LOWER(email) = $1 LIMIT 1`, [cleanEmail]);
+    let devResetToken = undefined;
+    if (userRes.rowCount > 0) {
+      const u = userRes.rows[0];
+      const { ip } = getClientMeta(req);
+      const { rawToken } = await issuePasswordResetToken(pool, { userId: u.id, ip });
+      await recordAuthAudit(pool, {
+        requestId: req.requestId,
+        actorUserId: u.id,
+        actorRole: u.role,
+        entityId: u.id,
+        action: "password_reset_requested",
+      });
+      if (process.env.NODE_ENV !== "production") {
+        devResetToken = rawToken;
+      }
+    }
+    return res.json({
+      ok: true,
+      message: "If an account exists for that email, a password reset link has been generated.",
+      ...(devResetToken ? { devResetToken } : {}),
+    });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/auth/password-reset/confirm", authRateLimiter.middleware, async (req, res) => {
+  const { token, newPassword } = req.body || {};
+  if (!token || !newPassword || String(newPassword).length < 8) {
+    return sendError(res, "VALIDATION_ERROR", "Valid token and new password (min 8 characters) are required.");
+  }
+  try {
+    const newHash = hashPasswordScrypt(String(newPassword));
+    const result = await consumePasswordResetToken(pool, String(token), newHash);
+    if (!result.ok) {
+      return sendError(res, "VALIDATION_ERROR", result.error);
+    }
+    await recordAuthAudit(pool, {
+      requestId: req.requestId,
+      actorUserId: result.userId,
+      actorRole: "System",
+      entityId: result.userId,
+      action: "password_reset_completed",
+      metadata: { sessionsRevoked: true },
+    });
+    return res.json({ ok: true, message: "Password updated and all previous sessions revoked." });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post(
+  "/api/v1/platform/users/:id/revoke-sessions",
+  requirePermission("users", "update"),
+  async (req, res) => {
+    try {
+      const targetUserId = req.params.id;
+      const count = await revokeAllUserSessions(pool, targetUserId, "admin_revoke", true);
+      await recordAuthAudit(pool, {
+        requestId: req.requestId,
+        actorUserId: req.auth?.userId,
+        actorRole: req.auth?.role,
+        entityId: targetUserId,
+        action: "sessions_revoked",
+        metadata: { count },
+      });
+      return sendSuccess(res, { userId: targetUserId, revokedSessions: count });
+    } catch (err) {
+      return sendError(res, "INTERNAL_ERROR", err.message);
+    }
+  },
+);
 
 app.use("/api/d5", createD5Router(pool, broadcast, verifySessionToken));
 app.use("/api/d5/v1", createD501Router(pool, verifySessionToken));

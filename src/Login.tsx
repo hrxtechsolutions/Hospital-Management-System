@@ -46,12 +46,49 @@ export default function Login({
   const [error, setError] = useState("");
 
   // Step 2 state (shown only after real-time server verification)
-  const [verified, setVerified] = useState<{ role: Role; email: string } | null>(null);
+  const [verified, setVerified] = useState<{
+    role: Role;
+    email: string;
+    availableRoles: Role[];
+  } | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
   const [location, setLocation] = useState<string>("Administration Office");
   const [locationQuery, setLocationQuery] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const locked = (attempts[email.trim().toLowerCase()] ?? 0) >= 5;
+
+  function extractErrorMessage(data: unknown, fallback: string): string {
+    if (data && typeof data === "object") {
+      const err = (data as { error?: unknown }).error;
+      if (typeof err === "string" && err.trim()) return err;
+      if (err && typeof err === "object") {
+        const msg = (err as { message?: unknown }).message;
+        if (typeof msg === "string" && msg.trim()) return msg;
+      }
+    }
+    return fallback;
+  }
+
+  function finishLoginSuccess(serverRole: Role, cleanEmail: string, rolesList?: string[]) {
+    setAttempts({ ...attempts, [cleanEmail]: 0 });
+    setMfaChallenge(null);
+    setMfaCode("");
+    const availableRoles = (
+      Array.isArray(rolesList) && rolesList.length > 0 ? rolesList : [serverRole]
+    ) as Role[];
+    const roleLocations = locationsByRole[serverRole] ?? ["Administration Office"];
+
+    if (roleLocations.length === 1 && availableRoles.length <= 1) {
+      return onEnter(serverRole, cleanEmail, roleLocations[0]);
+    }
+
+    setLocation(roleLocations[0]);
+    setLocationQuery("");
+    setVerified({ role: serverRole, email: cleanEmail, availableRoles });
+    setError("");
+  }
 
   async function submitCredentials(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,32 +113,78 @@ export default function Login({
       });
       const data = await response.json().catch(() => ({}));
 
-      if (!response.ok || !data?.ok || !data?.role) {
-        const nextAttempts = {
-          ...attempts,
-          [cleanEmail]: (attempts[cleanEmail] ?? 0) + 1,
-        };
-        setAttempts(nextAttempts);
-        setError(data?.error || "Invalid email or password.");
+      if (!response.ok || !data?.ok) {
+        if (response.status === 401) {
+          setAttempts({ ...attempts, [cleanEmail]: (attempts[cleanEmail] ?? 0) + 1 });
+        }
+        setError(extractErrorMessage(data, "Invalid email or password."));
         return;
       }
 
-      const serverRole = data.role as Role;
-      setAttempts({ ...attempts, [cleanEmail]: 0 });
-      const roleLocations = locationsByRole[serverRole] ?? ["Administration Office"];
-
-      if (roleLocations.length === 1) {
-        return onEnter(serverRole, cleanEmail, roleLocations[0]);
+      if (data.mfaRequired && data.mfaChallenge) {
+        setMfaChallenge(String(data.mfaChallenge));
+        setMfaCode("");
+        setError("");
+        return;
       }
 
-      setLocation(roleLocations[0]);
-      setLocationQuery("");
-      setVerified({ role: serverRole, email: cleanEmail });
-      setError("");
+      finishLoginSuccess(data.role as Role, cleanEmail, data.availableRoles);
     } catch {
       setError("Cannot reach login server. Please make sure the API server is running.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function submitMfa(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!mfaChallenge || !mfaCode.trim()) {
+      setError("Enter the 6-digit verification code.");
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const response = await fetch("/api/auth/mfa/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ mfaChallenge, code: mfaCode.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.ok || !data?.role) {
+        setError(extractErrorMessage(data, "Invalid MFA code."));
+        return;
+      }
+      finishLoginSuccess(data.role as Role, email.trim().toLowerCase(), data.availableRoles);
+    } catch {
+      setError("Cannot reach verification server.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleRoleSwitch(nextRole: Role) {
+    if (!verified || nextRole === verified.role) return;
+    try {
+      const response = await fetch("/api/auth/active-role", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ role: nextRole }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.ok) {
+        setError(extractErrorMessage(data, "Unable to switch role."));
+        return;
+      }
+      const nextLocs = locationsByRole[nextRole] ?? ["Administration Office"];
+      setLocation(nextLocs[0]);
+      setLocationQuery("");
+      setVerified({ ...verified, role: nextRole });
+      setError("");
+    } catch {
+      setError("Cannot switch role right now.");
     }
   }
 
@@ -122,7 +205,61 @@ export default function Login({
           </div>
 
           <section className="overflow-hidden rounded-xl border border-line bg-white shadow-[0_6px_24px_rgba(37,42,38,0.08)]">
-            {!verified ? (
+            {mfaChallenge ? (
+              <>
+                <div className="flex items-center justify-between bg-forest-deep px-5 py-3.5 text-white">
+                  <h1 className="text-base font-semibold tracking-tight">Two-factor verification</h1>
+                  <span className="text-xs text-[#e5efe8]">MFA</span>
+                </div>
+
+                <form onSubmit={submitMfa} className="grid gap-4 p-6 sm:p-7">
+                  <p className="rounded-lg bg-primary-soft px-3.5 py-2.5 text-xs text-primary">
+                    Enter the 6-digit code from your authenticator app (or a backup code) for{" "}
+                    <strong>{email}</strong>.
+                  </p>
+
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    required
+                    placeholder="123456"
+                    value={mfaCode}
+                    onChange={(e) => {
+                      setMfaCode(e.target.value);
+                      setError("");
+                    }}
+                    className="h-11 w-full rounded-lg border border-line bg-canvas/50 px-3 text-center font-mono text-lg tracking-widest text-ink outline-none focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/20"
+                  />
+
+                  {error && (
+                    <p role="alert" className="rounded-lg bg-[#faeae9] px-3 py-2 text-sm text-[#b33d37]">
+                      {error}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="flex min-h-11 w-full items-center justify-center rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-[#5e6e67]"
+                  >
+                    {submitting ? "Verifying…" : "Verify & Continue"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMfaChallenge(null);
+                      setMfaCode("");
+                      setError("");
+                    }}
+                    className="min-h-10 rounded-lg text-xs font-semibold text-muted hover:bg-canvas hover:text-ink"
+                  >
+                    ← Back to Login
+                  </button>
+                </form>
+              </>
+            ) : !verified ? (
               <>
                 <div className="flex items-center justify-between bg-forest-deep px-5 py-3.5 text-white">
                   <h1 className="text-base font-semibold tracking-tight">niramio Login</h1>
@@ -216,6 +353,32 @@ export default function Login({
                     Signed in as <strong>{verified.role}</strong> ({verified.email}). Choose your
                     assigned location to continue.
                   </p>
+
+                  {verified.availableRoles.length > 1 && (
+                    <div className="grid gap-1">
+                      <label htmlFor="active-role" className="text-xs font-semibold text-ink">
+                        Active role
+                      </label>
+                      <select
+                        id="active-role"
+                        value={verified.role}
+                        onChange={(e) => void handleRoleSwitch(e.target.value as Role)}
+                        className="h-10 w-full rounded-lg border border-line bg-canvas/50 px-3 text-sm text-ink outline-none focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/20"
+                      >
+                        {verified.availableRoles.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {error && (
+                    <p role="alert" className="rounded-lg bg-[#faeae9] px-3 py-2 text-sm text-[#b33d37]">
+                      {error}
+                    </p>
+                  )}
 
                   {allowedLocations.length > 6 && (
                     <div className="flex h-10 items-center gap-2 rounded-lg border border-line bg-canvas/50 px-3 focus-within:border-primary focus-within:bg-white focus-within:ring-2 focus-within:ring-primary/20">
