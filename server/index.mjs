@@ -55,6 +55,15 @@ import {
   reviewEmergencyAccess,
   canReceiveScopedEvent,
 } from "./core/scope-guard.mjs";
+import {
+  ADMIN_TIER_RIGHTS,
+  evaluateGovernanceAction,
+  upsertVersionedSetting,
+  createFacilityOverride,
+  proposeServiceCatalogueItem,
+  approveServiceCatalogueItem,
+  getLocationHierarchy,
+} from "./core/governance-service.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -1044,6 +1053,141 @@ app.post("/api/v1/platform/scope/check", requireAuth(), async (req, res) => {
       return sendError(res, "FORBIDDEN", decision.reason, { resource, action });
     }
     return sendSuccess(res, decision);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+// D1-05: Organizations, Hospitals/Branches FK Hierarchy, Access Policy Overrides,
+// Versioned Settings & Service Catalogue Governance
+app.get("/api/v1/platform/governance/hierarchy", requireAuth(), async (req, res) => {
+  try {
+    const branchId = req.query.branchId ? String(req.query.branchId) : null;
+    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+    const hierarchy = await getLocationHierarchy(pool, { branchId, departmentId });
+    return sendSuccess(res, hierarchy);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/governance/role-matrix", requireAuth(), (_req, res) => {
+  return sendSuccess(res, { tiers: ADMIN_TIER_RIGHTS });
+});
+
+app.post("/api/v1/platform/governance/settings", requireAuth(), async (req, res) => {
+  try {
+    const session = await validateDbSession(pool, verifySessionToken(req.headers.cookie));
+    if (!session) return sendError(res, "UNAUTHORIZED", "Active DB session required.");
+    const { scopeType, scopeId, settingKey, settingValue, changeReason } = req.body || {};
+    const action = scopeType === "platform" ? "platform_setting" : "hospital_setting";
+    const actorScope = await loadActorScope(pool, session.userId, session.role);
+    const gov = evaluateGovernanceAction({
+      actorRole: session.role,
+      actorBranchIds: actorScope.branchIds,
+      actorDepartmentIds: actorScope.departmentIds,
+      action,
+      target: { departmentId: scopeType === "department" ? Number(scopeId) : null },
+    });
+    if (!gov.allowed) return sendError(res, "FORBIDDEN", gov.reason);
+
+    const result = await upsertVersionedSetting(pool, {
+      scopeType,
+      scopeId,
+      settingKey,
+      settingValue,
+      changeReason,
+      actorUserId: session.userId,
+      actorRole: session.role,
+      requestId: req.requestId,
+    });
+    if (!result.ok) return sendError(res, result.code, result.error);
+    return sendSuccess(res, result.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/governance/settings/:key/history", requireAuth(), async (req, res) => {
+  try {
+    const rows = await pool.query(
+      `SELECT id, scope_type AS "scopeType", scope_id AS "scopeId", setting_key AS "settingKey",
+              setting_value AS "settingValue", version, is_active AS "isActive",
+              change_reason AS "changeReason", updated_by AS "updatedBy", created_at AS "createdAt"
+       FROM versioned_settings
+       WHERE setting_key = $1
+       ORDER BY version DESC
+       LIMIT 50`,
+      [req.params.key],
+    );
+    return sendSuccess(res, { key: req.params.key, versions: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/governance/overrides", requireAuth(), async (req, res) => {
+  try {
+    const session = await validateDbSession(pool, verifySessionToken(req.headers.cookie));
+    if (!session) return sendError(res, "UNAUTHORIZED", "Active DB session required.");
+    const actorScope = await loadActorScope(pool, session.userId, session.role);
+    const gov = evaluateGovernanceAction({
+      actorRole: session.role,
+      actorBranchIds: actorScope.branchIds,
+      actorDepartmentIds: actorScope.departmentIds,
+      action: "facility_override",
+      target: { branchId: req.body?.branchId || null, departmentId: req.body?.departmentId || null },
+    });
+    if (!gov.allowed) return sendError(res, "FORBIDDEN", gov.reason);
+
+    const result = await createFacilityOverride(pool, {
+      ...req.body,
+      actorUserId: session.userId,
+      actorRole: session.role,
+      requestId: req.requestId,
+    });
+    if (!result.ok) return sendError(res, result.code, result.error);
+    return sendSuccess(res, result.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/governance/catalogue", requireAuth(), async (req, res) => {
+  try {
+    const session = await validateDbSession(pool, verifySessionToken(req.headers.cookie));
+    if (!session) return sendError(res, "UNAUTHORIZED", "Active DB session required.");
+    const result = await proposeServiceCatalogueItem(pool, {
+      ...req.body,
+      actorUserId: session.userId,
+      actorRole: session.role,
+      requestId: req.requestId,
+    });
+    if (!result.ok) return sendError(res, result.code, result.error);
+    return sendSuccess(res, result.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/governance/catalogue/:id/approve", requireAuth(), async (req, res) => {
+  try {
+    const session = await validateDbSession(pool, verifySessionToken(req.headers.cookie));
+    if (!session) return sendError(res, "UNAUTHORIZED", "Active DB session required.");
+    const gov = evaluateGovernanceAction({
+      actorRole: session.role,
+      action: "approve_catalogue",
+    });
+    if (!gov.allowed) return sendError(res, "FORBIDDEN", gov.reason);
+
+    const result = await approveServiceCatalogueItem(pool, {
+      itemId: req.params.id,
+      approverUserId: session.userId,
+      approverRole: session.role,
+      requestId: req.requestId,
+    });
+    if (!result.ok) return sendError(res, result.code, result.error);
+    return sendSuccess(res, result.data);
   } catch (err) {
     return sendError(res, "INTERNAL_ERROR", err.message);
   }
