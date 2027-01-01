@@ -223,6 +223,14 @@ export default function QrBookingPanel({
         .replace(/^\.+|\.+$/g, "")
         .slice(0, 20) || "patient";
     const num = Math.floor(1000 + Math.random() * 9000);
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+    const bytes = new Uint8Array(8);
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    const generatedPassword = `Nrm-${Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("")}`;
     const pending: Omit<QrBookingConfirmation, "method" | "paymentStatus"> = {
       bookingId: `APT-${num}`,
       token: `T-${String(Math.floor(10 + Math.random() * 89))}`,
@@ -238,7 +246,7 @@ export default function QrBookingPanel({
       notes: notes.trim(),
       fee,
       loginEmail: `${slug}.${num}@carepoint.example`,
-      loginPassword: "CarePointDemo!",
+      loginPassword: generatedPassword,
     };
     const newApprovalId = onRequestConsultation(pending);
     setPendingBooking(pending);
