@@ -544,3 +544,112 @@ export function issueHrAppointmentLetter(input: {
     { method: "POST", body: JSON.stringify(input) },
   );
 }
+
+// ---------------------------------------------------------------------------
+// D1-08: Shift Rosters, On-Call, Attendance/Overtime & Shift Swaps
+// ---------------------------------------------------------------------------
+export interface HrRosterRow {
+  id: string;
+  employeeId: string;
+  branchId: string;
+  locationName: string | null;
+  roleCode: string;
+  shiftType: string;
+  startsAt: string;
+  endsAt: string;
+  collisionWarning: boolean;
+  restWarning: boolean;
+  warningDetails: string | null;
+  managerOverrideBy: string | null;
+  publishedEventKey: string | null;
+  status: string;
+}
+
+export interface HrAttendanceRow {
+  id: string;
+  employeeId: string;
+  rosterId: string | null;
+  workDate: string;
+  clockIn: string;
+  clockOut: string | null;
+  totalMinutes: number;
+  overtimeMinutes: number;
+  status: string;
+}
+
+export interface HrSwapRow {
+  id: string;
+  rosterId: string;
+  requesterEmployeeId: string;
+  targetEmployeeId: string;
+  reason: string | null;
+  status: string;
+  approvedBy: string | null;
+}
+
+export function listHrRosters() {
+  return apiRequest<{ rosters: HrRosterRow[] }>("/api/v1/platform/hr/rosters");
+}
+
+export function createHrRoster(input: {
+  employeeId: string;
+  roleCode: string;
+  shiftType: string;
+  locationName?: string;
+  startsAt: string;
+  endsAt: string;
+  managerOverride?: boolean;
+}) {
+  return apiRequest<{ roster: HrRosterRow; warnings: { collisionWarning: boolean; restWarning: boolean } }>(
+    "/api/v1/platform/hr/rosters",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function publishHrRoster(rosterId: string) {
+  return apiRequest<{ rosterId: string; targetDomain: string; eventKey: string; alreadyPublished: boolean }>(
+    `/api/v1/platform/hr/rosters/${encodeURIComponent(rosterId)}/publish`,
+    { method: "POST" },
+  );
+}
+
+export function listHrAttendance() {
+  return apiRequest<{ attendance: HrAttendanceRow[] }>("/api/v1/platform/hr/attendance");
+}
+
+export function recordHrAttendance(input: {
+  employeeId: string;
+  rosterId?: string | null;
+  workDate: string;
+  clockIn: string;
+  clockOut?: string | null;
+  status?: string;
+}) {
+  return apiRequest<HrAttendanceRow>("/api/v1/platform/hr/attendance", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listHrSwaps() {
+  return apiRequest<{ swaps: HrSwapRow[] }>("/api/v1/platform/hr/swaps");
+}
+
+export function requestHrSwap(input: {
+  rosterId: string;
+  requesterEmployeeId: string;
+  targetEmployeeId: string;
+  reason?: string;
+}) {
+  return apiRequest<HrSwapRow>("/api/v1/platform/hr/swaps", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function approveHrSwap(swapId: string, decision: "Approved" | "Rejected") {
+  return apiRequest<HrSwapRow>(
+    `/api/v1/platform/hr/swaps/${encodeURIComponent(swapId)}/approve`,
+    { method: "POST", body: JSON.stringify({ decision }) },
+  );
+}

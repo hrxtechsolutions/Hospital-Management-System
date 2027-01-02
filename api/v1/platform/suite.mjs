@@ -22,6 +22,13 @@ import {
   issueAppointmentLetter,
 } from "../../../server/core/credential-service.mjs";
 import {
+  createShiftRoster,
+  publishRosterAvailability,
+  recordAttendance,
+  requestShiftSwap,
+  approveShiftSwap,
+} from "../../../server/core/roster-service.mjs";
+import {
   ADMIN_TIER_RIGHTS,
   evaluateGovernanceAction,
   getLocationHierarchy,
@@ -314,6 +321,62 @@ export default async function handler(req, res) {
     if (method === "POST" && path === "/api/v1/platform/hr/letters") {
       const r = await issueAppointmentLetter(db, { ...body, actorUserId: session.userId, actorRole: session.role });
       return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+
+    // ── D1-08 Rosters, Attendance & Shift Swaps ────────────────────────────
+    if (method === "GET" && path === "/api/v1/platform/hr/rosters") {
+      const empId = req.query?.employeeId ? String(req.query.employeeId) : null;
+      const rows = await db.query(
+        `SELECT id, employee_id AS "employeeId", branch_id AS "branchId", department_id AS "departmentId",
+                location_name AS "locationName", role_code AS "roleCode", shift_type AS "shiftType",
+                starts_at AS "startsAt", ends_at AS "endsAt", collision_warning AS "collisionWarning",
+                rest_warning AS "restWarning", warning_details AS "warningDetails",
+                manager_override_by AS "managerOverrideBy", published_event_key AS "publishedEventKey", status
+         FROM hr_shift_rosters WHERE ($1::text IS NULL OR employee_id = $1) ORDER BY starts_at DESC LIMIT 100`,
+        [empId],
+      );
+      return ok(res, { rosters: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/rosters") {
+      const r = await createShiftRoster(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    const rstPub = path.match(/^\/api\/v1\/platform\/hr\/rosters\/([^/]+)\/publish$/);
+    if (method === "POST" && rstPub) {
+      const r = await publishRosterAvailability(db, { rosterId: decodeURIComponent(rstPub[1]), actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+    if (method === "GET" && path === "/api/v1/platform/hr/attendance") {
+      const empId = req.query?.employeeId ? String(req.query.employeeId) : null;
+      const rows = await db.query(
+        `SELECT id, employee_id AS "employeeId", roster_id AS "rosterId", work_date AS "workDate",
+                clock_in AS "clockIn", clock_out AS "clockOut", total_minutes AS "totalMinutes",
+                overtime_minutes AS "overtimeMinutes", status
+         FROM hr_attendance_logs WHERE ($1::text IS NULL OR employee_id = $1) ORDER BY created_at DESC LIMIT 100`,
+        [empId],
+      );
+      return ok(res, { attendance: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/attendance") {
+      const r = await recordAttendance(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    if (method === "GET" && path === "/api/v1/platform/hr/swaps") {
+      const rows = await db.query(
+        `SELECT id, roster_id AS "rosterId", requester_employee_id AS "requesterEmployeeId",
+                target_employee_id AS "targetEmployeeId", reason, status, approved_by AS "approvedBy"
+         FROM hr_shift_swaps ORDER BY created_at DESC LIMIT 100`,
+      );
+      return ok(res, { swaps: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/swaps") {
+      const r = await requestShiftSwap(db, { ...body, actorUserId: session.userId });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    const swpApprove = path.match(/^\/api\/v1\/platform\/hr\/swaps\/([^/]+)\/approve$/);
+    if (method === "POST" && swpApprove) {
+      const r = await approveShiftSwap(db, { swapId: decodeURIComponent(swpApprove[1]), approverUserId: session.userId, approverRole: session.role, decision: body.decision || "Approved" });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
     }
 
     // ── Governance (D1-05) ─────────────────────────────────────────────────
