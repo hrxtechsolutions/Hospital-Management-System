@@ -79,6 +79,7 @@ const descriptions: Record<string, string> = {
   "Main Security Gate": "Visitor passes, entry/exit & gate logs",
   "Security Control Room": "Incidents, restricted access & alerts",
   "Transport & Ambulance Desk": "Ambulances, drivers & vehicle dispatch",
+  "HR Office": "Recruitment, employee master & onboarding",
 };
 
 export function allowedTileSetForLocation(location: string): Set<string> | null {
@@ -86,6 +87,9 @@ export function allowedTileSetForLocation(location: string): Set<string> | null 
     return null; // null = show all role-permitted tiles
   }
   const l = location.toLowerCase();
+  if (l.includes("hr office")) {
+    return new Set(["Users", "Departments", "Approvals", "Files"]);
+  }
   if (l.includes("pharmacy") || l.includes("medicine")) {
     return new Set(["Approvals", "Departments", "Pharmacy", "Patients", "Billing", "Files"]);
   }

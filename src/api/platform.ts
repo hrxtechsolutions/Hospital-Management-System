@@ -248,6 +248,31 @@ export interface HrChecklistItem {
   isCompleted: boolean;
   completedBy: string | null;
   completedAt: string | null;
+  evidenceNote?: string | null;
+  evidenceRef?: string | null;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+}
+
+export interface HrNotificationRow {
+  id: string;
+  recipientEmail: string;
+  recipientName: string | null;
+  stage: string;
+  entityId: string | null;
+  subject: string;
+  bodyText: string;
+  deliveryStatus: string;
+  provider: string;
+  createdAt: string;
+}
+
+export interface HrProvisionedLogin {
+  userId: string;
+  email: string;
+  role: string;
+  temporaryPassword: string | null;
+  created: boolean;
 }
 
 export function createHrRequisition(input: {
@@ -322,6 +347,8 @@ export function approveHrOfferAndHire(offerId: string) {
   return apiRequest<{
     employee: { id: string; employee_code: string; full_name: string; staff_category: string };
     checklist: Array<{ id: string; item_key: string; item_label: string; is_completed: boolean }>;
+    provisionedLogin?: HrProvisionedLogin | null;
+    notification?: { id: string; deliveryStatus: string; provider: string } | null;
   }>(`/api/v1/platform/hr/offers/${encodeURIComponent(offerId)}/approve`, { method: "POST" });
 }
 
@@ -333,8 +360,187 @@ export function listHrEmployees(params?: { branchId?: string; staffCategory?: st
   return apiRequest<{ employees: HrEmployee[] }>(`/api/v1/platform/hr/employees${query}`);
 }
 
+export interface HrRequisitionRow {
+  id: string;
+  branchId: string;
+  roleCode: string;
+  staffCategory: string;
+  title: string;
+  headcount: number;
+  status: string;
+  requestedBy: string;
+}
+
+export interface HrVacancyRow {
+  id: string;
+  requisitionId: string;
+  title: string;
+  status: string;
+}
+
+export interface HrApplicantRow {
+  id: string;
+  vacancyId: string;
+  fullName: string;
+  email: string;
+  stage: string;
+}
+
+export interface HrOfferRow {
+  id: string;
+  applicantId: string;
+  applicantName: string;
+  roleCode: string;
+  staffCategory: string;
+  joiningDate: string;
+  status: string;
+}
+
+export function listHrRequisitions() {
+  return apiRequest<{ requisitions: HrRequisitionRow[] }>("/api/v1/platform/hr/requisitions");
+}
+
+export function listHrVacancies() {
+  return apiRequest<{ vacancies: HrVacancyRow[] }>("/api/v1/platform/hr/vacancies");
+}
+
+export function listHrApplicants() {
+  return apiRequest<{ applicants: HrApplicantRow[] }>("/api/v1/platform/hr/applicants");
+}
+
+export function listHrOffers() {
+  return apiRequest<{ offers: HrOfferRow[] }>("/api/v1/platform/hr/offers");
+}
+
 export function getHrEmployeeChecklist(employeeId: string) {
   return apiRequest<{ employeeId: string; items: HrChecklistItem[] }>(
     `/api/v1/platform/hr/employees/${encodeURIComponent(employeeId)}/checklist`,
+  );
+}
+
+export function toggleHrChecklistItem(
+  employeeId: string,
+  itemId: string,
+  isCompleted: boolean,
+  evidence?: { evidenceNote?: string; evidenceRef?: string },
+) {
+  return apiRequest<{ item: HrChecklistItem; pendingCount: number; employeeStatus: string }>(
+    `/api/v1/platform/hr/employees/${encodeURIComponent(employeeId)}/checklist/${encodeURIComponent(itemId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        isCompleted,
+        ...(evidence?.evidenceNote !== undefined ? { evidenceNote: evidence.evidenceNote } : {}),
+        ...(evidence?.evidenceRef !== undefined ? { evidenceRef: evidence.evidenceRef } : {}),
+      }),
+    },
+  );
+}
+
+export function separateHrEmployee(employeeId: string, reason: string) {
+  return apiRequest<{ employee: HrEmployee; loginLocked: boolean }>(
+    `/api/v1/platform/hr/employees/${encodeURIComponent(employeeId)}/separate`,
+    { method: "POST", body: JSON.stringify({ reason }) },
+  );
+}
+
+export function listHrNotifications(email?: string) {
+  const qs = email ? `?email=${encodeURIComponent(email)}` : "";
+  return apiRequest<{ notifications: HrNotificationRow[] }>(`/api/v1/platform/hr/notifications${qs}`);
+}
+
+// ---------------------------------------------------------------------------
+// D1-07: Credentials, Clinical Privileges, Expiry Review & Appointment Letters
+// ---------------------------------------------------------------------------
+export interface HrCredentialRow {
+  id: string;
+  employeeId: string;
+  credentialType: string;
+  licenseNumber: string;
+  issuingAuthority: string | null;
+  issuedDate: string | null;
+  expiryDate: string | null;
+  documentRef: string | null;
+  verificationStatus: string;
+  submittedBy: string;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+}
+
+export interface HrReviewTaskRow {
+  id: string;
+  employeeId: string;
+  credentialId: string;
+  taskType: string;
+  dueDate: string | null;
+  status: string;
+  assignedRole: string;
+  createdAt: string;
+}
+
+export function listHrCredentials(employeeId?: string) {
+  const qs = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
+  return apiRequest<{ credentials: HrCredentialRow[] }>(`/api/v1/platform/hr/credentials${qs}`);
+}
+
+export function addHrCredential(input: {
+  employeeId: string;
+  credentialType: string;
+  licenseNumber: string;
+  issuingAuthority?: string;
+  issuedDate?: string;
+  expiryDate?: string;
+  documentRef?: string;
+}) {
+  return apiRequest<HrCredentialRow>("/api/v1/platform/hr/credentials", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function verifyHrCredential(credentialId: string, decision: "Verified" | "Rejected") {
+  return apiRequest<HrCredentialRow>(
+    `/api/v1/platform/hr/credentials/${encodeURIComponent(credentialId)}/verify`,
+    { method: "POST", body: JSON.stringify({ decision }) },
+  );
+}
+
+export function grantHrPrivilege(input: {
+  employeeId: string;
+  privilegeCode: string;
+  credentialId: string;
+}) {
+  return apiRequest<{ id: string; status: string; privilegeCode: string }>(
+    "/api/v1/platform/hr/privileges",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function checkHrPrivilege(employeeId: string, privilegeCode: string) {
+  return apiRequest<{ allowed: boolean; privilegeId?: string }>(
+    "/api/v1/platform/hr/privileges/check",
+    { method: "POST", body: JSON.stringify({ employeeId, privilegeCode }) },
+  );
+}
+
+export function scanExpiredCredentials() {
+  return apiRequest<{ expiredCount: number; tasksCreated: number }>(
+    "/api/v1/platform/hr/credentials/scan-expiry",
+    { method: "POST" },
+  );
+}
+
+export function listHrReviewTasks() {
+  return apiRequest<{ tasks: HrReviewTaskRow[] }>("/api/v1/platform/hr/review-tasks");
+}
+
+export function issueHrAppointmentLetter(input: {
+  employeeId: string;
+  salarySummary?: string;
+  termsSummary?: string;
+}) {
+  return apiRequest<{ letter: { id: string; letterRef: string; status: string } }>(
+    "/api/v1/platform/hr/letters",
+    { method: "POST", body: JSON.stringify(input) },
   );
 }

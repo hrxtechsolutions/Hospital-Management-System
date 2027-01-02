@@ -1,4 +1,5 @@
 export const demoRoles = [
+  "SuperAdmin",
   "Admin",
   "Reception",
   "Doctor",
@@ -16,6 +17,7 @@ export const demoRoles = [
   "Maintenance",
   "Security",
   "Logistics",
+  "HR",
 ] as const;
 export type Role = (typeof demoRoles)[number];
 export const demoPassword = "CarePointDemo!";

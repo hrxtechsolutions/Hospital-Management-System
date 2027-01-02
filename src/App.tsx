@@ -557,6 +557,8 @@ function Dashboard({
     Maintenance: [],
     Security: [],
     Logistics: [],
+    HR: [],
+    SuperAdmin: [],
   };
   const shown = metrics.slice(0, 4);
   return (
@@ -1202,6 +1204,8 @@ function Workspace({
     Maintenance: [],
     Security: [],
     Logistics: [],
+    HR: [],
+    SuperAdmin: [],
   };
 
   useEffect(() => {
@@ -1432,12 +1436,14 @@ function Workspace({
                   onClick={() => setDeptFinanceOpen(false)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-canvas"
                 >
-                  <Icon name="arrow-left" size={14} />
+                  <span className="inline-flex rotate-180">
+                    <Icon name="arrow" size={14} />
+                  </span>
                   Back
                 </button>
                 <div className="flex items-center gap-2.5">
                   <span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary">
-                    <Icon name="credit-card" size={19} />
+                    <Icon name="wallet" size={19} />
                   </span>
                   <div>
                     <h1 className="!text-lg font-bold leading-tight tracking-[-0.02em]">
@@ -1586,6 +1592,11 @@ function Workspace({
                 <EnhancedCashierPanel role={role} />
               </div>
             )}
+            {role === "HR" && (
+              <div className="mt-4">
+                <PlatformSuitePanel role="HR" defaultOpen />
+              </div>
+            )}
           </div>
         ) : (
           <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(37,42,38,0.05)]">
@@ -1608,7 +1619,7 @@ function Workspace({
                                 : section === "Files"
                                   ? "file"
                                   : section === ("Finance & Billing" as any)
-                                    ? "credit-card"
+                                    ? "wallet"
                                     : pageIcon(section)
                       }
                       size={19}
@@ -2002,13 +2013,15 @@ function Workspace({
             ) : (
               area && (
                 <>
-                  {area === "Users" && role === "Admin" && (
+                  {area === "Users" && (role === "Admin" || role === "SuperAdmin" || role === "HR") && (
                     <div className="p-4 pb-0">
-                      <LiveOnboardingPanel
-                        mode="staff"
-                        onCreated={(msg) => setToast(msg)}
-                      />
-                      <PlatformSuitePanel />
+                      {(role === "Admin" || role === "SuperAdmin") && (
+                        <LiveOnboardingPanel
+                          mode="staff"
+                          onCreated={(msg) => setToast(msg)}
+                        />
+                      )}
+                      <PlatformSuitePanel role={role} />
                     </div>
                   )}
                   {area === "Admissions" && (
