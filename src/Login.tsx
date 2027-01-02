@@ -23,6 +23,7 @@ export const locationsByRole: Record<Role, readonly string[]> = {
   Maintenance: ["Engineering & Maintenance", "Biomedical Workshop"],
   Security: ["Main Security Gate", "Security Control Room"],
   Logistics: ["Central Store", "Transport & Ambulance Desk"],
+  HR: ["HR Office"],
 };
 
 export type LocationName = string;

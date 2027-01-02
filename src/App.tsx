@@ -557,6 +557,7 @@ function Dashboard({
     Maintenance: [],
     Security: [],
     Logistics: [],
+    HR: [],
   };
   const shown = metrics.slice(0, 4);
   return (
@@ -1202,6 +1203,7 @@ function Workspace({
     Maintenance: [],
     Security: [],
     Logistics: [],
+    HR: [],
   };
 
   useEffect(() => {
@@ -1586,6 +1588,11 @@ function Workspace({
             {role === "Cashier" && (
               <div className="mt-6">
                 <EnhancedCashierPanel role={role} />
+              </div>
+            )}
+            {role === "HR" && (
+              <div className="mt-4">
+                <PlatformSuitePanel />
               </div>
             )}
           </div>
@@ -2004,12 +2011,14 @@ function Workspace({
             ) : (
               area && (
                 <>
-                  {area === "Users" && role === "Admin" && (
+                  {area === "Users" && (role === "Admin" || role === "HR") && (
                     <div className="p-4 pb-0">
-                      <LiveOnboardingPanel
-                        mode="staff"
-                        onCreated={(msg) => setToast(msg)}
-                      />
+                      {role === "Admin" && (
+                        <LiveOnboardingPanel
+                          mode="staff"
+                          onCreated={(msg) => setToast(msg)}
+                        />
+                      )}
                       <PlatformSuitePanel />
                     </div>
                   )}
