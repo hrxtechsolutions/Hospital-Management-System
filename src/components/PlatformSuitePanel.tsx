@@ -3,14 +3,16 @@ import { BreakGlassPanel } from "./platform/BreakGlassPanel";
 import { CredentialsPanel } from "./platform/CredentialsPanel";
 import { GovernancePanel } from "./platform/GovernancePanel";
 import { HrRecruitmentPanel } from "./platform/HrRecruitmentPanel";
+import { LeavePayrollPanel } from "./platform/LeavePayrollPanel";
 import { RosterPanel } from "./platform/RosterPanel";
 
-type SuiteTab = "hr" | "credentials" | "rosters" | "governance" | "breakglass";
+type SuiteTab = "hr" | "credentials" | "rosters" | "leave" | "governance" | "breakglass";
 
 const ALL_TABS: { id: SuiteTab; label: string }[] = [
   { id: "hr", label: "HR & Hiring" },
   { id: "credentials", label: "Credentials & Privileges" },
   { id: "rosters", label: "Rosters & Attendance" },
+  { id: "leave", label: "Leave & Payroll" },
   { id: "governance", label: "Governance" },
   { id: "breakglass", label: "Break-Glass" },
 ];
@@ -27,7 +29,7 @@ export function PlatformSuitePanel({
 
   const tabs =
     role === "HR"
-      ? ALL_TABS.filter((t) => t.id === "hr" || t.id === "credentials" || t.id === "rosters")
+      ? ALL_TABS.filter((t) => ["hr", "credentials", "rosters", "leave"].includes(t.id))
       : ALL_TABS;
   const activeTab = tabs.some((t) => t.id === tab) ? tab : "hr";
 
@@ -40,8 +42,8 @@ export function PlatformSuitePanel({
           </h3>
           <p className="text-xs text-muted">
             {role === "HR"
-              ? "Manage hiring, employee master, credentials, rosters, attendance, and shift swaps."
-              : "HR recruitment, credentials & privileges, rosters & attendance, governance, and emergency access."}
+              ? "Manage hiring, credentials, rosters, attendance, leave balances, and payroll inputs."
+              : "HR lifecycle, credentials, rosters, leave & payroll inputs, governance, and emergency access."}
           </p>
         </div>
         {!defaultOpen && (
@@ -83,6 +85,7 @@ export function PlatformSuitePanel({
           {activeTab === "hr" && <HrRecruitmentPanel />}
           {activeTab === "credentials" && <CredentialsPanel />}
           {activeTab === "rosters" && <RosterPanel />}
+          {activeTab === "leave" && <LeavePayrollPanel />}
           {activeTab === "governance" && <GovernancePanel />}
           {activeTab === "breakglass" && <BreakGlassPanel />}
         </div>
