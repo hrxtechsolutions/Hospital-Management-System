@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import pg from "pg";
 import { verifySessionToken } from "../../../server/core/auth.mjs";
 import { validateDbSession } from "../../../server/core/session-service.mjs";
@@ -20,12 +21,6 @@ import {
   proposeServiceCatalogueItem,
   approveServiceCatalogueItem,
 } from "../../../server/core/governance-service.mjs";
-import {
-  loadActorScope,
-  grantEmergencyAccess,
-  reviewEmergencyAccess,
-} from "../../../server/core/scope-guard.mjs";
-import { evaluateAccess } from "../../../shared/rbac/access-policy.ts";
 
 const { Pool } = pg;
 let pool;
@@ -41,6 +36,7 @@ function getPool() {
 }
 
 const SESSION_SECRET = process.env.HMS_SESSION_SECRET || "niramio-dev-session-secret-change-in-prod";
+const AUDIT_READ_ROLES = new Set(["SuperAdmin", "Admin", "Auditor", "QualityOfficer", "HospitalManagement"]);
 
 const STATUS_MAP = {
   VALIDATION_ERROR: 400,
@@ -69,6 +65,21 @@ function parseBody(req) {
     }
   }
   return req.body;
+}
+
+async function loadMembershipScope(db, userId) {
+  try {
+    const res = await db.query(
+      `SELECT branch_id, department_id FROM branch_memberships WHERE user_id = $1 AND status = 'Active'`,
+      [userId],
+    );
+    return {
+      branchIds: [...new Set(res.rows.map((r) => r.branch_id).filter(Boolean))],
+      departmentIds: [...new Set(res.rows.map((r) => r.department_id).filter(Boolean))],
+    };
+  } catch {
+    return { branchIds: [], departmentIds: [] };
+  }
 }
 
 export default async function handler(req, res) {
@@ -240,7 +251,7 @@ export default async function handler(req, res) {
     if (method === "POST" && path === "/api/v1/platform/governance/settings") {
       const { scopeType, scopeId, settingKey, settingValue, changeReason } = body;
       const action = scopeType === "platform" ? "platform_setting" : "hospital_setting";
-      const actorScope = await loadActorScope(db, session.userId, session.role);
+      const actorScope = await loadMembershipScope(db, session.userId);
       const gov = evaluateGovernanceAction({
         actorRole: session.role,
         actorBranchIds: actorScope.branchIds,
@@ -265,7 +276,7 @@ export default async function handler(req, res) {
       return ok(res, { key, versions: rows.rows });
     }
     if (method === "POST" && path === "/api/v1/platform/governance/overrides") {
-      const actorScope = await loadActorScope(db, session.userId, session.role);
+      const actorScope = await loadMembershipScope(db, session.userId);
       const gov = evaluateGovernanceAction({
         actorRole: session.role,
         actorBranchIds: actorScope.branchIds,
@@ -291,19 +302,25 @@ export default async function handler(req, res) {
 
     // ── Break-Glass (D1-04) ────────────────────────────────────────────────
     if (method === "POST" && path === "/api/v1/platform/emergency-access/grant") {
-      const r = await grantEmergencyAccess(db, {
-        userId: session.userId,
-        userRole: session.role,
-        patientId: body.patientId,
-        branchId: body.branchId || "BRN-001",
-        reason: body.reason,
-        durationMinutes: body.durationMinutes,
-      });
-      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+      const cleanReason = String(body.reason || "").trim();
+      if (!body.patientId || cleanReason.length < 8) {
+        return fail(res, "VALIDATION_ERROR", "patientId and a reason of at least 8 characters are required.");
+      }
+      const mins = Math.max(5, Math.min(120, Number(body.durationMinutes) || 30));
+      const grantId = `EMG-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+      const inserted = await db.query(
+        `INSERT INTO emergency_access_grants (id, user_id, user_role, patient_id, branch_id, reason, expires_at, review_status)
+         VALUES ($1,$2,$3,$4,$5,$6,NOW() + ($7 || ' minutes')::interval,'PendingReview')
+         RETURNING id, user_id AS "userId", user_role AS "userRole", patient_id AS "patientId",
+                   branch_id AS "branchId", reason, granted_at AS "grantedAt", expires_at AS "expiresAt",
+                   revoked_at AS "revokedAt", reviewed_by AS "reviewedBy", review_status AS "reviewStatus",
+                   review_notes AS "reviewNotes"`,
+        [grantId, session.userId, session.role, String(body.patientId).trim(), body.branchId || "BRN-001", cleanReason, String(mins)],
+      );
+      return ok(res, inserted.rows[0], 201);
     }
     if (method === "GET" && path === "/api/v1/platform/emergency-access/review-queue") {
-      const perm = evaluateAccess({ userId: session.userId, roles: [session.role], hospitalId: "HOSP-1", branchIds: ["BRN-001"] }, "audit_logs", "read", {});
-      if (!perm.allowed) return fail(res, "FORBIDDEN", perm.reason || "Permission denied.");
+      if (!AUDIT_READ_ROLES.has(session.role)) return fail(res, "FORBIDDEN", "Audit review access required.");
       const rows = await db.query(
         `SELECT id, user_id AS "userId", user_role AS "userRole", patient_id AS "patientId",
                 branch_id AS "branchId", reason, granted_at AS "grantedAt", expires_at AS "expiresAt",
@@ -315,16 +332,24 @@ export default async function handler(req, res) {
     }
     const emReview = path.match(/^\/api\/v1\/platform\/emergency-access\/([^/]+)\/review$/);
     if (method === "POST" && emReview) {
-      const perm = evaluateAccess({ userId: session.userId, roles: [session.role], hospitalId: "HOSP-1", branchIds: ["BRN-001"] }, "audit_logs", "read", {});
-      if (!perm.allowed) return fail(res, "FORBIDDEN", perm.reason || "Permission denied.");
-      const r = await reviewEmergencyAccess(db, {
-        grantId: decodeURIComponent(emReview[1]),
-        reviewerUserId: session.userId,
-        reviewerRole: session.role,
-        reviewStatus: body.reviewStatus,
-        reviewNotes: body.reviewNotes,
-      });
-      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+      if (!AUDIT_READ_ROLES.has(session.role)) return fail(res, "FORBIDDEN", "Audit review access required.");
+      const grantId = decodeURIComponent(emReview[1]);
+      const found = await db.query(`SELECT id, user_id FROM emergency_access_grants WHERE id = $1 LIMIT 1`, [grantId]);
+      if (found.rowCount === 0) return fail(res, "NOT_FOUND", "Emergency grant not found.");
+      if (found.rows[0].user_id === session.userId) return fail(res, "FORBIDDEN", "Self-review of break-glass grants is prohibited.");
+      const status = ["Approved", "Flagged", "Rejected"].includes(body.reviewStatus) ? body.reviewStatus : "Approved";
+      const updated = await db.query(
+        `UPDATE emergency_access_grants
+         SET review_status = $1, reviewed_by = $2, reviewed_at = NOW(), review_notes = $3,
+             revoked_at = CASE WHEN $1 IN ('Flagged','Rejected') THEN NOW() ELSE revoked_at END
+         WHERE id = $4
+         RETURNING id, user_id AS "userId", user_role AS "userRole", patient_id AS "patientId",
+                   branch_id AS "branchId", reason, granted_at AS "grantedAt", expires_at AS "expiresAt",
+                   revoked_at AS "revokedAt", reviewed_by AS "reviewedBy", review_status AS "reviewStatus",
+                   review_notes AS "reviewNotes"`,
+        [status, session.userId, String(body.reviewNotes || ""), grantId],
+      );
+      return ok(res, updated.rows[0]);
     }
 
     return fail(res, "NOT_FOUND", `Route not found: ${method} ${path}`);
