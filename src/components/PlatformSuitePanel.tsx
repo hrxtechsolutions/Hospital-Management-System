@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { BreakGlassPanel } from "./platform/BreakGlassPanel";
+import { CredentialsPanel } from "./platform/CredentialsPanel";
 import { GovernancePanel } from "./platform/GovernancePanel";
 import { HrRecruitmentPanel } from "./platform/HrRecruitmentPanel";
 
-type SuiteTab = "hr" | "governance" | "breakglass";
+type SuiteTab = "hr" | "credentials" | "governance" | "breakglass";
 
 const ALL_TABS: { id: SuiteTab; label: string }[] = [
   { id: "hr", label: "HR & Hiring" },
+  { id: "credentials", label: "Credentials & Privileges" },
   { id: "governance", label: "Governance" },
   { id: "breakglass", label: "Break-Glass" },
 ];
@@ -22,7 +24,9 @@ export function PlatformSuitePanel({
   const [tab, setTab] = useState<SuiteTab>("hr");
 
   const tabs =
-    role === "HR" ? ALL_TABS.filter((t) => t.id === "hr") : ALL_TABS;
+    role === "HR"
+      ? ALL_TABS.filter((t) => t.id === "hr" || t.id === "credentials")
+      : ALL_TABS;
   const activeTab = tabs.some((t) => t.id === tab) ? tab : "hr";
 
   return (
@@ -34,8 +38,8 @@ export function PlatformSuitePanel({
           </h3>
           <p className="text-xs text-muted">
             {role === "HR"
-              ? "Manage requisitions, vacancies, applicants, interviews, offers, employee master, and onboarding checklists."
-              : "HR recruitment & employee master, organization governance & versioned settings, and audited emergency access."}
+              ? "Manage hiring, employee master, onboarding prerequisites, credentials, and appointment letters."
+              : "HR recruitment, credentials & clinical privileges, organization governance, and audited emergency access."}
           </p>
         </div>
         {!defaultOpen && (
@@ -51,32 +55,31 @@ export function PlatformSuitePanel({
 
       {open && (
         <div className="mt-4">
-          {tabs.length > 1 && (
-            <div
-              className="mb-4 flex flex-wrap gap-2 border-b border-line pb-3"
-              role="tablist"
-              aria-label="Platform suite modules"
-            >
-              {tabs.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`inline-flex min-h-10 items-center rounded-lg px-3.5 text-xs font-semibold transition-colors sm:min-h-9 ${
-                    activeTab === t.id
-                      ? "bg-primary text-white"
-                      : "border border-line bg-white text-ink hover:bg-primary-soft hover:text-primary"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div
+            className="mb-4 flex flex-wrap gap-2 border-b border-line pb-3"
+            role="tablist"
+            aria-label="Platform suite modules"
+          >
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === t.id}
+                onClick={() => setTab(t.id)}
+                className={`inline-flex min-h-10 items-center rounded-lg px-3.5 text-xs font-semibold transition-colors sm:min-h-9 ${
+                  activeTab === t.id
+                    ? "bg-primary text-white"
+                    : "border border-line bg-white text-ink hover:bg-primary-soft hover:text-primary"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
 
           {activeTab === "hr" && <HrRecruitmentPanel />}
+          {activeTab === "credentials" && <CredentialsPanel />}
           {activeTab === "governance" && <GovernancePanel />}
           {activeTab === "breakglass" && <BreakGlassPanel />}
         </div>

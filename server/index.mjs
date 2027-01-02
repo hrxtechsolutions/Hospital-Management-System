@@ -76,6 +76,14 @@ import {
   toggleOnboardingChecklistItem,
   separateEmployee,
 } from "./core/hr-service.mjs";
+import {
+  addEmployeeCredential,
+  verifyEmployeeCredential,
+  grantClinicalPrivilege,
+  evaluateClinicalActionAuthorization,
+  scanAndCreateExpiryReviewTasks,
+  issueAppointmentLetter,
+} from "./core/credential-service.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -1463,6 +1471,131 @@ app.get("/api/v1/platform/hr/notifications", requireAuth(), async (req, res) => 
       [recipient],
     );
     return sendSuccess(res, { notifications: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+// D1-07: Employee Credentials, Expiry Review Tasks, Clinical Privileges & Appointment Letters
+app.post("/api/v1/platform/hr/credentials", requireAuth(), async (req, res) => {
+  try {
+    const r = await addEmployeeCredential(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/credentials", requireAuth(), async (req, res) => {
+  try {
+    const empId = req.query.employeeId ? String(req.query.employeeId) : null;
+    const rows = await pool.query(
+      `SELECT id, employee_id AS "employeeId", credential_type AS "credentialType",
+              license_number AS "licenseNumber", issuing_authority AS "issuingAuthority",
+              issued_date AS "issuedDate", expiry_date AS "expiryDate", document_ref AS "documentRef",
+              verification_status AS "verificationStatus", submitted_by AS "submittedBy",
+              verified_by AS "verifiedBy", verified_at AS "verifiedAt"
+       FROM hr_employee_credentials
+       WHERE ($1::text IS NULL OR employee_id = $1)
+       ORDER BY created_at DESC`,
+      [empId],
+    );
+    return sendSuccess(res, { credentials: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/credentials/:id/verify", requireAuth(), async (req, res) => {
+  try {
+    const r = await verifyEmployeeCredential(pool, {
+      credentialId: req.params.id,
+      decision: req.body?.decision || "Verified",
+      rejectionReason: req.body?.rejectionReason,
+      approverUserId: req.auth?.userId,
+      approverRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/privileges", requireAuth(), async (req, res) => {
+  try {
+    const r = await grantClinicalPrivilege(pool, {
+      ...req.body,
+      approverUserId: req.auth?.userId,
+      approverRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/privileges/check", requireAuth(), async (req, res) => {
+  try {
+    const { employeeId, privilegeCode } = req.body || {};
+    if (!employeeId || !privilegeCode) {
+      return sendError(res, "VALIDATION_ERROR", "employeeId and privilegeCode are required.");
+    }
+    const decision = await evaluateClinicalActionAuthorization(pool, { employeeId, privilegeCode });
+    if (!decision.allowed) return sendError(res, "FORBIDDEN", decision.reason);
+    return sendSuccess(res, decision);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/credentials/scan-expiry", requireAuth(), async (req, res) => {
+  try {
+    const r = await scanAndCreateExpiryReviewTasks(pool, {
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/review-tasks", requireAuth(), async (_req, res) => {
+  try {
+    const rows = await pool.query(
+      `SELECT id, employee_id AS "employeeId", credential_id AS "credentialId",
+              task_type AS "taskType", due_date AS "dueDate", status, assigned_role AS "assignedRole",
+              created_at AS "createdAt"
+       FROM hr_credential_review_tasks
+       ORDER BY created_at DESC LIMIT 100`,
+    );
+    return sendSuccess(res, { tasks: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/letters", requireAuth(), async (req, res) => {
+  try {
+    const r = await issueAppointmentLetter(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
   } catch (err) {
     return sendError(res, "INTERNAL_ERROR", err.message);
   }
