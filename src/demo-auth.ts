@@ -1,4 +1,5 @@
 export const demoRoles = [
+  "SuperAdmin",
   "Admin",
   "Reception",
   "Doctor",

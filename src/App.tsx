@@ -558,6 +558,7 @@ function Dashboard({
     Security: [],
     Logistics: [],
     HR: [],
+    SuperAdmin: [],
   };
   const shown = metrics.slice(0, 4);
   return (
@@ -1204,6 +1205,7 @@ function Workspace({
     Security: [],
     Logistics: [],
     HR: [],
+    SuperAdmin: [],
   };
 
   useEffect(() => {
@@ -2011,9 +2013,9 @@ function Workspace({
             ) : (
               area && (
                 <>
-                  {area === "Users" && (role === "Admin" || role === "HR") && (
+                  {area === "Users" && (role === "Admin" || role === "SuperAdmin" || role === "HR") && (
                     <div className="p-4 pb-0">
-                      {role === "Admin" && (
+                      {(role === "Admin" || role === "SuperAdmin") && (
                         <LiveOnboardingPanel
                           mode="staff"
                           onCreated={(msg) => setToast(msg)}

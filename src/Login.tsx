@@ -6,6 +6,7 @@ import type { Entry } from "./hospital-demo";
 import { LOCATIONS_BY_ROLE } from "./contracts/access";
 
 export const locationsByRole: Record<Role, readonly string[]> = {
+  SuperAdmin: ["Administration Office", "HR Office"],
   Admin: LOCATIONS_BY_ROLE.Admin ?? ["Administration Office"],
   Reception: LOCATIONS_BY_ROLE.Reception ?? ["Registration Desk"],
   Doctor: LOCATIONS_BY_ROLE.Doctor ?? ["OPD-1"],
