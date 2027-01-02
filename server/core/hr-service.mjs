@@ -271,3 +271,51 @@ export async function approveOfferAndHire(db, { offerId, approverUserId, approve
     if (managedTx && typeof client.release === "function") client.release();
   }
 }
+
+export async function toggleOnboardingChecklistItem(db, { employeeId, itemId, isCompleted, actorUserId = "system", actorRole = "HR", requestId = null }) {
+  const done = Boolean(isCompleted);
+  const updated = await db.query(
+    `UPDATE hr_onboarding_checklists
+     SET is_completed = $1,
+         completed_by = CASE WHEN $1 THEN $2 ELSE NULL END,
+         completed_at = CASE WHEN $1 THEN NOW() ELSE NULL END
+     WHERE employee_id = $3 AND id = $4
+     RETURNING id, employee_id AS "employeeId", item_key AS "itemKey", item_label AS "itemLabel",
+               is_completed AS "isCompleted", completed_by AS "completedBy", completed_at AS "completedAt"`,
+    [done, actorUserId, employeeId, itemId],
+  );
+  if (updated.rowCount === 0) {
+    return { ok: false, code: "NOT_FOUND", error: "Checklist item not found." };
+  }
+
+  const remaining = await db.query(
+    `SELECT COUNT(*)::int AS pending FROM hr_onboarding_checklists WHERE employee_id = $1 AND is_completed = FALSE`,
+    [employeeId],
+  );
+  const pendingCount = remaining.rows[0]?.pending ?? 0;
+  let employeeStatus = null;
+  if (pendingCount === 0) {
+    const empRes = await db.query(
+      `UPDATE hr_employees SET status = 'Active', updated_at = NOW() WHERE id = $1 AND status = 'Onboarding' RETURNING status`,
+      [employeeId],
+    );
+    employeeStatus = empRes.rows[0]?.status || "Active";
+  } else {
+    const empRes = await db.query(
+      `UPDATE hr_employees SET status = 'Onboarding', updated_at = NOW() WHERE id = $1 AND status = 'Active' RETURNING status`,
+      [employeeId],
+    );
+    employeeStatus = empRes.rows[0]?.status || "Onboarding";
+  }
+
+  await logHrAudit(db, {
+    requestId,
+    actorUserId,
+    actorRole,
+    entityId: employeeId,
+    action: done ? "onboarding_item_completed" : "onboarding_item_reopened",
+    metadata: { itemId, pendingCount, employeeStatus },
+  });
+
+  return { ok: true, data: { item: updated.rows[0], pendingCount, employeeStatus } };
+}

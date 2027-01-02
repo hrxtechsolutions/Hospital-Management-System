@@ -7,10 +7,19 @@ import {
   createHrRequisition,
   createHrVacancy,
   getHrEmployeeChecklist,
+  listHrApplicants,
   listHrEmployees,
+  listHrOffers,
+  listHrRequisitions,
+  listHrVacancies,
   recordHrInterview,
+  toggleHrChecklistItem,
+  type HrApplicantRow,
   type HrChecklistItem,
   type HrEmployee,
+  type HrOfferRow,
+  type HrRequisitionRow,
+  type HrVacancyRow,
 } from "../../api/platform";
 import {
   EmptyState,
@@ -44,13 +53,20 @@ export function HrRecruitmentPanel() {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
-  // Chained workflow IDs for fast step-through
+  // Live pipeline records
+  const [requisitions, setRequisitions] = useState<HrRequisitionRow[]>([]);
+  const [vacancies, setVacancies] = useState<HrVacancyRow[]>([]);
+  const [applicants, setApplicants] = useState<HrApplicantRow[]>([]);
+  const [offers, setOffers] = useState<HrOfferRow[]>([]);
+  const [employees, setEmployees] = useState<HrEmployee[]>([]);
+
+  // Selected IDs
   const [reqId, setReqId] = useState("");
   const [vacId, setVacId] = useState("");
   const [appId, setAppId] = useState("");
   const [offerId, setOfferId] = useState("");
 
-  // Form states
+  // Form fields
   const [roleCode, setRoleCode] = useState("Doctor");
   const [title, setTitle] = useState("");
   const [headcount, setHeadcount] = useState("1");
@@ -62,26 +78,35 @@ export function HrRecruitmentPanel() {
   const [salaryInr, setSalaryInr] = useState("120000");
   const [joiningDate, setJoiningDate] = useState("2027-02-01");
 
-  // Employee master & checklist
-  const [employees, setEmployees] = useState<HrEmployee[]>([]);
+  // Onboarding checklist drawer
   const [selectedEmp, setSelectedEmp] = useState<HrEmployee | null>(null);
   const [checklist, setChecklist] = useState<HrChecklistItem[]>([]);
 
-  const refreshEmployees = useCallback(async () => {
+  const refreshAll = useCallback(async () => {
     try {
-      const data = await listHrEmployees();
-      setEmployees(data.employees);
+      const [reqData, vacData, appData, offData, empData] = await Promise.all([
+        listHrRequisitions(),
+        listHrVacancies(),
+        listHrApplicants(),
+        listHrOffers(),
+        listHrEmployees(),
+      ]);
+      setRequisitions(reqData.requisitions);
+      setVacancies(vacData.vacancies);
+      setApplicants(appData.applicants);
+      setOffers(offData.offers);
+      setEmployees(empData.employees);
     } catch (err) {
       setFeedback({
         kind: "err",
-        text: err instanceof Error ? err.message : "Could not load employee master.",
+        text: err instanceof Error ? err.message : "Could not load HR pipeline data.",
       });
     }
   }, []);
 
   useEffect(() => {
-    void refreshEmployees();
-  }, [refreshEmployees]);
+    void refreshAll();
+  }, [refreshAll]);
 
   async function inspectEmployee(emp: HrEmployee) {
     setSelectedEmp(emp);
@@ -93,6 +118,33 @@ export function HrRecruitmentPanel() {
         kind: "err",
         text: err instanceof Error ? err.message : "Could not load onboarding checklist.",
       });
+    }
+  }
+
+  async function onToggleChecklist(item: HrChecklistItem) {
+    if (!selectedEmp) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await toggleHrChecklistItem(selectedEmp.id, item.id, !item.isCompleted);
+      setChecklist((prev) => prev.map((c) => (c.id === item.id ? res.item : c)));
+      setSelectedEmp((prev) => (prev ? { ...prev, status: res.employeeStatus } : prev));
+      setEmployees((prev) =>
+        prev.map((e) => (e.id === selectedEmp.id ? { ...e, status: res.employeeStatus } : e)),
+      );
+      if (res.pendingCount === 0) {
+        setFeedback({
+          kind: "ok",
+          text: `${selectedEmp.fullName} completed all onboarding tasks and is now Active.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not update checklist task.",
+      });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -108,7 +160,10 @@ export function HrRecruitmentPanel() {
         justification: justification.trim(),
       });
       setReqId(res.id);
+      setTitle("");
+      setJustification("");
       setFeedback({ kind: "ok", text: `Requisition ${res.id} created (${res.status}).` });
+      await refreshAll();
     } catch (err) {
       setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
     } finally {
@@ -123,6 +178,7 @@ export function HrRecruitmentPanel() {
     try {
       const res = await approveHrRequisition(reqId.trim(), "Approved");
       setFeedback({ kind: "ok", text: `Requisition ${res.id} ${res.status}.` });
+      await refreshAll();
     } catch (err) {
       setFeedback({
         kind: "err",
@@ -138,9 +194,14 @@ export function HrRecruitmentPanel() {
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await createHrVacancy({ requisitionId: reqId.trim(), title: title.trim() || undefined });
+      const res = await createHrVacancy({
+        requisitionId: reqId.trim(),
+        title: title.trim() || undefined,
+      });
       setVacId(res.id);
+      setTitle("");
       setFeedback({ kind: "ok", text: `Vacancy ${res.id} published (${res.status}).` });
+      await refreshAll();
     } catch (err) {
       setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
     } finally {
@@ -159,7 +220,10 @@ export function HrRecruitmentPanel() {
         email: email.trim(),
       });
       setAppId(res.id);
+      setFullName("");
+      setEmail("");
       setFeedback({ kind: "ok", text: `Applicant ${res.full_name} added (${res.id}).` });
+      await refreshAll();
     } catch (err) {
       setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
     } finally {
@@ -179,6 +243,7 @@ export function HrRecruitmentPanel() {
         recommendation: "Hire",
       });
       setFeedback({ kind: "ok", text: `Interview ${res.id} recorded (${res.recommendation}).` });
+      await refreshAll();
     } catch (err) {
       setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
     } finally {
@@ -191,19 +256,24 @@ export function HrRecruitmentPanel() {
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await createHrOffer({
-        applicantId: appId.trim(),
-        roleCode,
-        salaryCents: Math.max(0, Math.round((Number(salaryInr) || 0) * 100)),
-        joiningDate,
-      });
+      const res = await createOfferHelper();
       setOfferId(res.id);
       setFeedback({ kind: "ok", text: `Offer ${res.id} created (${res.status}).` });
+      await refreshAll();
     } catch (err) {
       setFeedback({ kind: "err", text: err instanceof Error ? err.message : "Failed." });
     } finally {
       setBusy(false);
     }
+  }
+
+  async function createOfferHelper() {
+    return createHrOffer({
+      applicantId: appId.trim(),
+      roleCode,
+      salaryCents: Math.max(0, Math.round((Number(salaryInr) || 0) * 100)),
+      joiningDate,
+    });
   }
 
   async function onApproveOffer() {
@@ -216,7 +286,7 @@ export function HrRecruitmentPanel() {
         kind: "ok",
         text: `Hired ${res.employee.full_name} as ${res.employee.employee_code} with ${res.checklist.length} onboarding tasks.`,
       });
-      await refreshEmployees();
+      await refreshAll();
     } catch (err) {
       setFeedback({
         kind: "err",
@@ -227,13 +297,15 @@ export function HrRecruitmentPanel() {
     }
   }
 
-  const STAGES: { id: HrStage; label: string }[] = [
-    { id: "requisition", label: "1. Requisition" },
-    { id: "vacancy", label: "2. Vacancy" },
-    { id: "applicant", label: "3. Applicant" },
-    { id: "interview", label: "4. Interview" },
-    { id: "offer", label: "5. Offer & Hire" },
+  const STAGES: { id: HrStage; label: string; count: number }[] = [
+    { id: "requisition", label: "1. Requisition", count: requisitions.length },
+    { id: "vacancy", label: "2. Vacancy", count: vacancies.length },
+    { id: "applicant", label: "3. Applicant", count: applicants.length },
+    { id: "interview", label: "4. Interview", count: applicants.filter((a) => a.stage === "Interview").length },
+    { id: "offer", label: "5. Offer & Hire", count: offers.length },
   ];
+
+  const completedCount = checklist.filter((i) => i.isCompleted).length;
 
   return (
     <div className="grid gap-4 lg:grid-cols-12">
@@ -257,6 +329,15 @@ export function HrRecruitmentPanel() {
                 }`}
               >
                 {s.label}
+                {s.count > 0 && (
+                  <span
+                    className={`ml-1.5 rounded-full px-1.5 py-0.2 text-[10px] ${
+                      stage === s.id ? "bg-white/25 text-white" : "bg-white text-muted"
+                    }`}
+                  >
+                    {s.count}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -295,12 +376,18 @@ export function HrRecruitmentPanel() {
                 Create Requisition
               </button>
               <div className="mt-1 flex flex-wrap gap-2 border-t border-line/70 pt-2.5">
-                <input
-                  placeholder="REQ ID to approve"
+                <select
                   value={reqId}
                   onChange={(e) => setReqId(e.target.value)}
                   className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary sm:min-h-9"
-                />
+                >
+                  <option value="">Select requisition to approve…</option>
+                  {requisitions.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.id} · {r.title} ({r.status})
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   disabled={busy || !reqId.trim()}
@@ -315,13 +402,21 @@ export function HrRecruitmentPanel() {
 
           {stage === "vacancy" && (
             <form onSubmit={onCreateVacancy} className="grid gap-2.5">
-              <input
+              <select
                 required
-                placeholder="Approved Requisition ID (REQ-...)"
                 value={reqId}
                 onChange={(e) => setReqId(e.target.value)}
                 className={INPUT_CLS}
-              />
+              >
+                <option value="">Select approved requisition…</option>
+                {requisitions
+                  .filter((r) => r.status === "Approved")
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.id} · {r.title} ({r.roleCode})
+                    </option>
+                  ))}
+              </select>
               <input
                 placeholder="Vacancy title (optional)"
                 value={title}
@@ -336,13 +431,19 @@ export function HrRecruitmentPanel() {
 
           {stage === "applicant" && (
             <form onSubmit={onAddApplicant} className="grid gap-2.5">
-              <input
+              <select
                 required
-                placeholder="Vacancy ID (VAC-...)"
                 value={vacId}
                 onChange={(e) => setVacId(e.target.value)}
                 className={INPUT_CLS}
-              />
+              >
+                <option value="">Select open vacancy…</option>
+                {vacancies.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.id} · {v.title} ({v.status})
+                  </option>
+                ))}
+              </select>
               <input
                 required
                 placeholder="Applicant full name"
@@ -366,13 +467,19 @@ export function HrRecruitmentPanel() {
 
           {stage === "interview" && (
             <form onSubmit={onInterview} className="grid gap-2.5">
-              <input
+              <select
                 required
-                placeholder="Applicant ID (APP-...)"
                 value={appId}
                 onChange={(e) => setAppId(e.target.value)}
                 className={INPUT_CLS}
-              />
+              >
+                <option value="">Select applicant…</option>
+                {applicants.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.id} · {a.fullName} ({a.stage})
+                  </option>
+                ))}
+              </select>
               <div className="grid gap-2 sm:grid-cols-2">
                 <input
                   required
@@ -399,13 +506,19 @@ export function HrRecruitmentPanel() {
 
           {stage === "offer" && (
             <form onSubmit={onCreateOffer} className="grid gap-2.5">
-              <input
+              <select
                 required
-                placeholder="Applicant ID (APP-...)"
                 value={appId}
                 onChange={(e) => setAppId(e.target.value)}
                 className={INPUT_CLS}
-              />
+              >
+                <option value="">Select applicant…</option>
+                {applicants.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.id} · {a.fullName} ({a.stage})
+                  </option>
+                ))}
+              </select>
               <div className="grid gap-2 sm:grid-cols-2">
                 <input
                   required
@@ -428,12 +541,18 @@ export function HrRecruitmentPanel() {
                 Create Offer
               </button>
               <div className="mt-1 flex flex-wrap gap-2 border-t border-line/70 pt-2.5">
-                <input
-                  placeholder="Offer ID (OFR-...)"
+                <select
                   value={offerId}
                   onChange={(e) => setOfferId(e.target.value)}
                   className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary sm:min-h-9"
-                />
+                >
+                  <option value="">Select offer to approve…</option>
+                  {offers.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.id} · {o.applicantName} ({o.status})
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   disabled={busy || !offerId.trim()}
@@ -455,7 +574,7 @@ export function HrRecruitmentPanel() {
           title="Employee Master"
           subtitle="All approved hires with unique EMP codes and role categories."
           actions={
-            <button type="button" onClick={() => void refreshEmployees()} className={SECONDARY_BTN_CLS}>
+            <button type="button" onClick={() => void refreshAll()} className={SECONDARY_BTN_CLS}>
               Refresh
             </button>
           }
@@ -511,18 +630,21 @@ export function HrRecruitmentPanel() {
         {selectedEmp && (
           <SectionCard
             title={`Onboarding Checklist · ${selectedEmp.fullName}`}
-            subtitle={`${selectedEmp.employeeCode} (${selectedEmp.staffCategory}) — ${checklist.length} tasks`}
+            subtitle={`${selectedEmp.employeeCode} (${selectedEmp.staffCategory}) — ${completedCount} / ${checklist.length} completed`}
             actions={
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedEmp(null);
-                  setChecklist([]);
-                }}
-                className={SECONDARY_BTN_CLS}
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-2">
+                <StatusBadge status={selectedEmp.status} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedEmp(null);
+                    setChecklist([]);
+                  }}
+                  className={SECONDARY_BTN_CLS}
+                >
+                  Close
+                </button>
+              </div>
             }
           >
             {checklist.length === 0 ? (
@@ -532,9 +654,20 @@ export function HrRecruitmentPanel() {
                 {checklist.map((item) => (
                   <li
                     key={item.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/60 px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas/60 px-3 py-2"
                   >
-                    <span className="text-ink">{item.itemLabel}</span>
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-ink">
+                      <input
+                        type="checkbox"
+                        checked={item.isCompleted}
+                        disabled={busy}
+                        onChange={() => void onToggleChecklist(item)}
+                        className="size-4 shrink-0 accent-primary"
+                      />
+                      <span className={item.isCompleted ? "line-through text-muted" : ""}>
+                        {item.itemLabel}
+                      </span>
+                    </label>
                     <StatusBadge
                       status={item.isCompleted ? "Done" : "Pending"}
                       tone={item.isCompleted ? "ok" : "warn"}

@@ -333,8 +333,67 @@ export function listHrEmployees(params?: { branchId?: string; staffCategory?: st
   return apiRequest<{ employees: HrEmployee[] }>(`/api/v1/platform/hr/employees${query}`);
 }
 
+export interface HrRequisitionRow {
+  id: string;
+  branchId: string;
+  roleCode: string;
+  staffCategory: string;
+  title: string;
+  headcount: number;
+  status: string;
+  requestedBy: string;
+}
+
+export interface HrVacancyRow {
+  id: string;
+  requisitionId: string;
+  title: string;
+  status: string;
+}
+
+export interface HrApplicantRow {
+  id: string;
+  vacancyId: string;
+  fullName: string;
+  email: string;
+  stage: string;
+}
+
+export interface HrOfferRow {
+  id: string;
+  applicantId: string;
+  applicantName: string;
+  roleCode: string;
+  staffCategory: string;
+  joiningDate: string;
+  status: string;
+}
+
+export function listHrRequisitions() {
+  return apiRequest<{ requisitions: HrRequisitionRow[] }>("/api/v1/platform/hr/requisitions");
+}
+
+export function listHrVacancies() {
+  return apiRequest<{ vacancies: HrVacancyRow[] }>("/api/v1/platform/hr/vacancies");
+}
+
+export function listHrApplicants() {
+  return apiRequest<{ applicants: HrApplicantRow[] }>("/api/v1/platform/hr/applicants");
+}
+
+export function listHrOffers() {
+  return apiRequest<{ offers: HrOfferRow[] }>("/api/v1/platform/hr/offers");
+}
+
 export function getHrEmployeeChecklist(employeeId: string) {
   return apiRequest<{ employeeId: string; items: HrChecklistItem[] }>(
     `/api/v1/platform/hr/employees/${encodeURIComponent(employeeId)}/checklist`,
+  );
+}
+
+export function toggleHrChecklistItem(employeeId: string, itemId: string, isCompleted: boolean) {
+  return apiRequest<{ item: HrChecklistItem; pendingCount: number; employeeStatus: string }>(
+    `/api/v1/platform/hr/employees/${encodeURIComponent(employeeId)}/checklist/${encodeURIComponent(itemId)}`,
+    { method: "PATCH", body: JSON.stringify({ isCompleted }) },
   );
 }

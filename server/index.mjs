@@ -73,6 +73,7 @@ import {
   recordInterview,
   createOffer,
   approveOfferAndHire,
+  toggleOnboardingChecklistItem,
 } from "./core/hr-service.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
@@ -1303,6 +1304,77 @@ app.post("/api/v1/platform/hr/offers/:id/approve", requireAuth(), async (req, re
   }
 });
 
+app.get("/api/v1/platform/hr/requisitions", requireAuth(), async (req, res) => {
+  try {
+    const status = req.query.status ? String(req.query.status) : null;
+    const rows = await pool.query(
+      `SELECT id, branch_id AS "branchId", department_id AS "departmentId", role_code AS "roleCode",
+              staff_category AS "staffCategory", title, headcount, justification, status,
+              requested_by AS "requestedBy", approved_by AS "approvedBy", created_at AS "createdAt"
+       FROM hr_requisitions
+       WHERE ($1::text IS NULL OR status = $1)
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [status],
+    );
+    return sendSuccess(res, { requisitions: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/vacancies", requireAuth(), async (_req, res) => {
+  try {
+    const rows = await pool.query(
+      `SELECT id, requisition_id AS "requisitionId", branch_id AS "branchId", department_id AS "departmentId",
+              title, status, published_at AS "publishedAt"
+       FROM hr_vacancies
+       ORDER BY created_at DESC
+       LIMIT 100`,
+    );
+    return sendSuccess(res, { vacancies: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/applicants", requireAuth(), async (req, res) => {
+  try {
+    const vacancyId = req.query.vacancyId ? String(req.query.vacancyId) : null;
+    const rows = await pool.query(
+      `SELECT id, vacancy_id AS "vacancyId", full_name AS "fullName", email, phone, stage, created_at AS "createdAt"
+       FROM hr_applicants
+       WHERE ($1::text IS NULL OR vacancy_id = $1)
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [vacancyId],
+    );
+    return sendSuccess(res, { applicants: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/offers", requireAuth(), async (req, res) => {
+  try {
+    const status = req.query.status ? String(req.query.status) : null;
+    const rows = await pool.query(
+      `SELECT o.id, o.applicant_id AS "applicantId", a.full_name AS "applicantName", a.email AS "applicantEmail",
+              o.role_code AS "roleCode", o.staff_category AS "staffCategory", o.salary_cents AS "salaryCents",
+              o.joining_date AS "joiningDate", o.status, o.proposed_by AS "proposedBy", o.approved_by AS "approvedBy"
+       FROM hr_offers o
+       JOIN hr_applicants a ON a.id = o.applicant_id
+       WHERE ($1::text IS NULL OR o.status = $1)
+       ORDER BY o.created_at DESC
+       LIMIT 100`,
+      [status],
+    );
+    return sendSuccess(res, { offers: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
 app.get("/api/v1/platform/hr/employees", requireAuth(), async (req, res) => {
   try {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
@@ -1334,6 +1406,23 @@ app.get("/api/v1/platform/hr/employees/:id/checklist", requireAuth(), async (req
       [req.params.id],
     );
     return sendSuccess(res, { employeeId: req.params.id, items: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.patch("/api/v1/platform/hr/employees/:id/checklist/:itemId", requireAuth(), async (req, res) => {
+  try {
+    const r = await toggleOnboardingChecklistItem(pool, {
+      employeeId: req.params.id,
+      itemId: req.params.itemId,
+      isCompleted: Boolean(req.body?.isCompleted),
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data);
   } catch (err) {
     return sendError(res, "INTERNAL_ERROR", err.message);
   }

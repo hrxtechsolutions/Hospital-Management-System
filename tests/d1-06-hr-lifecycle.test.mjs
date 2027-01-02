@@ -7,6 +7,7 @@ import {
   approveRequisition,
   createVacancy,
   approveOfferAndHire,
+  toggleOnboardingChecklistItem,
 } from "../server/core/hr-service.mjs";
 
 test("resolveStaffCategory and buildOnboardingChecklist tailor items by role category", () => {
@@ -107,4 +108,53 @@ test("approveOfferAndHire blocks self-approval, blocks duplicate hire, and creat
   assert.ok(hireRes.data.employee.employee_code.startsWith("EMP-"));
   assert.equal(hireRes.data.checklist.length, 7); // 5 base + 2 doctor items
   assert.ok(queries.some((q) => q.sql.includes("INSERT INTO audit_logs") && q.params?.includes("hire_approved_employee_created")));
+});
+
+test("toggleOnboardingChecklistItem updates completion and promotes employee status when all done", async () => {
+  const queries = [];
+  const makeDb = (pending) => ({
+    async query(sql, params) {
+      queries.push({ sql, params });
+      if (sql.includes("UPDATE hr_onboarding_checklists")) {
+        return {
+          rowCount: 1,
+          rows: [{ id: params[3], employeeId: params[2], itemKey: "id_verification", itemLabel: "Verify ID", isCompleted: params[0] }],
+        };
+      }
+      if (sql.includes("SELECT COUNT(*)::int AS pending")) {
+        return { rowCount: 1, rows: [{ pending }] };
+      }
+      if (sql.includes("UPDATE hr_employees SET status = 'Active'")) {
+        return { rowCount: 1, rows: [{ status: "Active" }] };
+      }
+      if (sql.includes("UPDATE hr_employees SET status = 'Onboarding'")) {
+        return { rowCount: 1, rows: [{ status: "Onboarding" }] };
+      }
+      return { rowCount: 1, rows: [] };
+    },
+  });
+
+  const doneRes = await toggleOnboardingChecklistItem(makeDb(0), {
+    employeeId: "EMP-1",
+    itemId: "CHK-1",
+    isCompleted: true,
+    actorUserId: "USR-HR1",
+    actorRole: "HR",
+  });
+  assert.equal(doneRes.ok, true);
+  assert.equal(doneRes.data.item.isCompleted, true);
+  assert.equal(doneRes.data.pendingCount, 0);
+  assert.equal(doneRes.data.employeeStatus, "Active");
+  assert.ok(queries.some((q) => q.sql.includes("INSERT INTO audit_logs") && q.params?.includes("onboarding_item_completed")));
+
+  const reopenRes = await toggleOnboardingChecklistItem(makeDb(2), {
+    employeeId: "EMP-1",
+    itemId: "CHK-1",
+    isCompleted: false,
+    actorUserId: "USR-HR1",
+    actorRole: "HR",
+  });
+  assert.equal(reopenRes.ok, true);
+  assert.equal(reopenRes.data.item.isCompleted, false);
+  assert.equal(reopenRes.data.employeeStatus, "Onboarding");
 });
