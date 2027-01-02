@@ -96,3 +96,16 @@ export const d503Api = {
   getDepartmentFinance: (department: string) =>
     d5Fetch(`/api/d5/v3/department-finance?department=${encodeURIComponent(department)}`),
 };
+
+// --- D5-04 Cashier, Payment Intents, Shifts & Reconciliation ---
+export const d504Api = {
+  getDeposits: () => d5Fetch("/api/d5/v4/deposits"),
+  createDeposit: (body: Record<string, unknown>) => d5Fetch("/api/d5/v4/deposits", { method: "POST", body: JSON.stringify(body) }),
+  getCreditNotes: () => d5Fetch("/api/d5/v4/credit-notes"),
+  createCreditNote: (body: Record<string, unknown>) => d5Fetch("/api/d5/v4/credit-notes", { method: "POST", body: JSON.stringify(body) }),
+  getReceipts: () => d5Fetch("/api/d5/v4/receipts"),
+  getShifts: () => d5Fetch("/api/d5/v4/shifts"),
+  openShift: (openingCashPaise: number) => d5Fetch("/api/d5/v4/shifts/open", { method: "POST", body: JSON.stringify({ openingCashPaise }) }),
+  closeShift: (id: string, actualCashPaise: number) => d5Fetch(`/api/d5/v4/shifts/${encodeURIComponent(id)}/close`, { method: "POST", body: JSON.stringify({ actualCashPaise }) }),
+  getReconciliation: () => d5Fetch("/api/d5/v4/reconciliation"),
+};
