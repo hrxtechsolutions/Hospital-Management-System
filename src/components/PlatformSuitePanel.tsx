@@ -3,12 +3,14 @@ import { BreakGlassPanel } from "./platform/BreakGlassPanel";
 import { CredentialsPanel } from "./platform/CredentialsPanel";
 import { GovernancePanel } from "./platform/GovernancePanel";
 import { HrRecruitmentPanel } from "./platform/HrRecruitmentPanel";
+import { RosterPanel } from "./platform/RosterPanel";
 
-type SuiteTab = "hr" | "credentials" | "governance" | "breakglass";
+type SuiteTab = "hr" | "credentials" | "rosters" | "governance" | "breakglass";
 
 const ALL_TABS: { id: SuiteTab; label: string }[] = [
   { id: "hr", label: "HR & Hiring" },
   { id: "credentials", label: "Credentials & Privileges" },
+  { id: "rosters", label: "Rosters & Attendance" },
   { id: "governance", label: "Governance" },
   { id: "breakglass", label: "Break-Glass" },
 ];
@@ -25,7 +27,7 @@ export function PlatformSuitePanel({
 
   const tabs =
     role === "HR"
-      ? ALL_TABS.filter((t) => t.id === "hr" || t.id === "credentials")
+      ? ALL_TABS.filter((t) => t.id === "hr" || t.id === "credentials" || t.id === "rosters")
       : ALL_TABS;
   const activeTab = tabs.some((t) => t.id === tab) ? tab : "hr";
 
@@ -38,8 +40,8 @@ export function PlatformSuitePanel({
           </h3>
           <p className="text-xs text-muted">
             {role === "HR"
-              ? "Manage hiring, employee master, onboarding prerequisites, credentials, and appointment letters."
-              : "HR recruitment, credentials & clinical privileges, organization governance, and audited emergency access."}
+              ? "Manage hiring, employee master, credentials, rosters, attendance, and shift swaps."
+              : "HR recruitment, credentials & privileges, rosters & attendance, governance, and emergency access."}
           </p>
         </div>
         {!defaultOpen && (
@@ -80,6 +82,7 @@ export function PlatformSuitePanel({
 
           {activeTab === "hr" && <HrRecruitmentPanel />}
           {activeTab === "credentials" && <CredentialsPanel />}
+          {activeTab === "rosters" && <RosterPanel />}
           {activeTab === "governance" && <GovernancePanel />}
           {activeTab === "breakglass" && <BreakGlassPanel />}
         </div>

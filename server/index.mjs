@@ -85,6 +85,13 @@ import {
   scanAndCreateExpiryReviewTasks,
   issueAppointmentLetter,
 } from "./core/credential-service.mjs";
+import {
+  createShiftRoster,
+  publishRosterAvailability,
+  recordAttendance,
+  requestShiftSwap,
+  approveShiftSwap,
+} from "./core/roster-service.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -1597,6 +1604,128 @@ app.post("/api/v1/platform/hr/letters", requireAuth(), async (req, res) => {
     });
     if (!r.ok) return sendError(res, r.code, r.error);
     return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+// D1-08: Shift Rosters, On-Call, Attendance/Overtime & Shift Swaps
+app.get("/api/v1/platform/hr/rosters", requireAuth(), async (req, res) => {
+  try {
+    const empId = req.query.employeeId ? String(req.query.employeeId) : null;
+    const rows = await pool.query(
+      `SELECT id, employee_id AS "employeeId", branch_id AS "branchId", department_id AS "departmentId",
+              location_name AS "locationName", role_code AS "roleCode", shift_type AS "shiftType",
+              starts_at AS "startsAt", ends_at AS "endsAt", collision_warning AS "collisionWarning",
+              rest_warning AS "restWarning", warning_details AS "warningDetails",
+              manager_override_by AS "managerOverrideBy", published_event_key AS "publishedEventKey", status
+       FROM hr_shift_rosters
+       WHERE ($1::text IS NULL OR employee_id = $1)
+       ORDER BY starts_at DESC LIMIT 100`,
+      [empId],
+    );
+    return sendSuccess(res, { rosters: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/rosters", requireAuth(), async (req, res) => {
+  try {
+    const r = await createShiftRoster(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/rosters/:id/publish", requireAuth(), async (req, res) => {
+  try {
+    const r = await publishRosterAvailability(pool, {
+      rosterId: req.params.id,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/attendance", requireAuth(), async (req, res) => {
+  try {
+    const empId = req.query.employeeId ? String(req.query.employeeId) : null;
+    const rows = await pool.query(
+      `SELECT id, employee_id AS "employeeId", roster_id AS "rosterId", work_date AS "workDate",
+              clock_in AS "clockIn", clock_out AS "clockOut", total_minutes AS "totalMinutes",
+              overtime_minutes AS "overtimeMinutes", status
+       FROM hr_attendance_logs
+       WHERE ($1::text IS NULL OR employee_id = $1)
+       ORDER BY created_at DESC LIMIT 100`,
+      [empId],
+    );
+    return sendSuccess(res, { attendance: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/attendance", requireAuth(), async (req, res) => {
+  try {
+    const r = await recordAttendance(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/swaps", requireAuth(), async (_req, res) => {
+  try {
+    const rows = await pool.query(
+      `SELECT id, roster_id AS "rosterId", requester_employee_id AS "requesterEmployeeId",
+              target_employee_id AS "targetEmployeeId", reason, status, approved_by AS "approvedBy"
+       FROM hr_shift_swaps ORDER BY created_at DESC LIMIT 100`,
+    );
+    return sendSuccess(res, { swaps: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/swaps", requireAuth(), async (req, res) => {
+  try {
+    const r = await requestShiftSwap(pool, { ...req.body, actorUserId: req.auth?.userId });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/swaps/:id/approve", requireAuth(), async (req, res) => {
+  try {
+    const r = await approveShiftSwap(pool, {
+      swapId: req.params.id,
+      approverUserId: req.auth?.userId,
+      approverRole: req.auth?.role,
+      decision: req.body?.decision || "Approved",
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data);
   } catch (err) {
     return sendError(res, "INTERNAL_ERROR", err.message);
   }
