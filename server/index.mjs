@@ -74,6 +74,7 @@ import {
   createOffer,
   approveOfferAndHire,
   toggleOnboardingChecklistItem,
+  separateEmployee,
 } from "./core/hr-service.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
@@ -1421,6 +1422,22 @@ app.patch("/api/v1/platform/hr/employees/:id/checklist/:itemId", requireAuth(), 
       isCompleted: Boolean(req.body?.isCompleted),
       evidenceNote: req.body?.evidenceNote,
       evidenceRef: req.body?.evidenceRef,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/employees/:id/separate", requireAuth(), async (req, res) => {
+  try {
+    const r = await separateEmployee(pool, {
+      employeeId: req.params.id,
+      reason: req.body?.reason,
       actorUserId: req.auth?.userId,
       actorRole: req.auth?.role,
       requestId: req.requestId,

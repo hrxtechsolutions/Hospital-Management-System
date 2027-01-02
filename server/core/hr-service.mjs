@@ -487,3 +487,77 @@ export async function toggleOnboardingChecklistItem(db, {
 
   return { ok: true, data: { item: updated.rows[0], pendingCount, employeeStatus } };
 }
+
+export async function separateEmployee(db, {
+  employeeId,
+  reason = "",
+  actorUserId = "system",
+  actorRole = "HR",
+  requestId = null,
+}) {
+  const cleanReason = String(reason || "").trim();
+  if (cleanReason.length < 5) {
+    return { ok: false, code: "VALIDATION_ERROR", error: "A separation reason (min 5 characters) is required." };
+  }
+
+  const found = await db.query(
+    `SELECT id, employee_code, user_id, email, full_name, status, branch_id, department_id
+     FROM hr_employees WHERE id = $1 LIMIT 1`,
+    [employeeId],
+  );
+  if (found.rowCount === 0) {
+    return { ok: false, code: "NOT_FOUND", error: "Employee record not found." };
+  }
+  const emp = found.rows[0];
+  if (emp.status === "Separated") {
+    return { ok: false, code: "CONFLICT", error: "Employee is already separated." };
+  }
+
+  const updated = await db.query(
+    `UPDATE hr_employees
+     SET status = 'Separated', updated_at = NOW()
+     WHERE id = $1
+     RETURNING id, employee_code AS "employeeCode", full_name AS "fullName", email,
+               role_code AS "roleCode", staff_category AS "staffCategory", status`,
+    [employeeId],
+  );
+
+  let loginLocked = false;
+  let targetUserId = emp.user_id || null;
+  if (!targetUserId && emp.email) {
+    const uRes = await db.query(
+      `SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      [emp.email],
+    );
+    targetUserId = uRes.rows?.[0]?.id || null;
+  }
+
+  if (targetUserId) {
+    await db.query(
+      `UPDATE users
+       SET status = 'Locked', token_version = COALESCE(token_version, 1) + 1, updated_at = NOW()
+       WHERE id = $1`,
+      [targetUserId],
+    );
+    await db
+      .query(
+        `UPDATE auth_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+        [targetUserId],
+      )
+      .catch(() => {});
+    loginLocked = true;
+  }
+
+  await logHrAudit(db, {
+    requestId,
+    actorUserId,
+    actorRole,
+    branchId: emp.branch_id,
+    departmentId: emp.department_id,
+    entityId: employeeId,
+    action: "employee_separated",
+    metadata: { employeeCode: emp.employee_code, reason: cleanReason, loginLocked, linkedUserId: targetUserId },
+  });
+
+  return { ok: true, data: { employee: updated.rows[0], loginLocked } };
+}

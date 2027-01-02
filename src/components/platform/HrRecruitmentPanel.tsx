@@ -14,6 +14,7 @@ import {
   listHrRequisitions,
   listHrVacancies,
   recordHrInterview,
+  separateHrEmployee,
   toggleHrChecklistItem,
   type HrApplicantRow,
   type HrChecklistItem,
@@ -71,6 +72,8 @@ export function HrRecruitmentPanel() {
   const [evidenceDrafts, setEvidenceDrafts] = useState<
     Record<string, { note: string; ref: string }>
   >({});
+  const [separatingEmp, setSeparatingEmp] = useState<HrEmployee | null>(null);
+  const [separationReason, setSeparationReason] = useState("");
 
   // Selected IDs
   const [reqId, setReqId] = useState("");
@@ -132,6 +135,37 @@ export function HrRecruitmentPanel() {
         kind: "err",
         text: err instanceof Error ? err.message : "Could not load onboarding checklist.",
       });
+    }
+  }
+
+  async function onConfirmSeparate(e: FormEvent) {
+    e.preventDefault();
+    if (!separatingEmp) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await separateHrEmployee(separatingEmp.id, separationReason.trim());
+      setEmployees((prev) =>
+        prev.map((emp) => (emp.id === separatingEmp.id ? { ...emp, status: "Separated" } : emp)),
+      );
+      if (selectedEmp?.id === separatingEmp.id) {
+        setSelectedEmp((prev) => (prev ? { ...prev, status: "Separated" } : prev));
+      }
+      setFeedback({
+        kind: "ok",
+        text: `${separatingEmp.fullName} (${separatingEmp.employeeCode}) marked Separated${
+          res.loginLocked ? " — platform login locked & active sessions revoked." : "."
+        }`,
+      });
+      setSeparatingEmp(null);
+      setSeparationReason("");
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not separate employee.",
+      });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -693,13 +727,27 @@ export function HrRecruitmentPanel() {
                         <StatusBadge status={emp.status} />
                       </td>
                       <td className="py-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() => void inspectEmployee(emp)}
-                          className={SECONDARY_BTN_CLS}
-                        >
-                          View
-                        </button>
+                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void inspectEmployee(emp)}
+                            className={SECONDARY_BTN_CLS}
+                          >
+                            View
+                          </button>
+                          {emp.status !== "Separated" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSeparatingEmp(emp);
+                                setSeparationReason("");
+                              }}
+                              className="inline-flex min-h-10 items-center justify-center rounded-lg border border-error/30 bg-[#f8e7e6] px-2.5 text-xs font-semibold text-error hover:bg-error hover:text-white sm:min-h-9"
+                            >
+                              Separate
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -708,6 +756,43 @@ export function HrRecruitmentPanel() {
             </div>
           )}
         </SectionCard>
+
+        {separatingEmp && (
+          <SectionCard
+            title={`Offboard / Separate · ${separatingEmp.fullName}`}
+            subtitle={`${separatingEmp.employeeCode} — preserves audit history, locks platform login, and revokes active sessions.`}
+            actions={
+              <button
+                type="button"
+                onClick={() => {
+                  setSeparatingEmp(null);
+                  setSeparationReason("");
+                }}
+                className={SECONDARY_BTN_CLS}
+              >
+                Cancel
+              </button>
+            }
+          >
+            <form onSubmit={onConfirmSeparate} className="grid gap-2.5 sm:grid-cols-[1fr_auto]">
+              <input
+                required
+                minLength={5}
+                placeholder="Reason for separation (e.g. Resigned / Contract ended)"
+                value={separationReason}
+                onChange={(e) => setSeparationReason(e.target.value)}
+                className={INPUT_CLS}
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex min-h-10 items-center justify-center rounded-lg bg-error px-4 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 sm:min-h-9"
+              >
+                Confirm Separation
+              </button>
+            </form>
+          </SectionCard>
+        )}
 
         {selectedEmp && (
           <SectionCard

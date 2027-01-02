@@ -437,6 +437,13 @@ export function toggleHrChecklistItem(
   );
 }
 
+export function separateHrEmployee(employeeId: string, reason: string) {
+  return apiRequest<{ employee: HrEmployee; loginLocked: boolean }>(
+    `/api/v1/platform/hr/employees/${encodeURIComponent(employeeId)}/separate`,
+    { method: "POST", body: JSON.stringify({ reason }) },
+  );
+}
+
 export function listHrNotifications(email?: string) {
   const qs = email ? `?email=${encodeURIComponent(email)}` : "";
   return apiRequest<{ notifications: HrNotificationRow[] }>(`/api/v1/platform/hr/notifications${qs}`);

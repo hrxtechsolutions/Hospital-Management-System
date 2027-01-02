@@ -11,6 +11,7 @@ import {
   createOffer,
   approveOfferAndHire,
   toggleOnboardingChecklistItem,
+  separateEmployee,
 } from "../../../server/core/hr-service.mjs";
 import {
   ADMIN_TIER_RIGHTS,
@@ -220,6 +221,16 @@ export default async function handler(req, res) {
         isCompleted: Boolean(body.isCompleted),
         evidenceNote: body.evidenceNote,
         evidenceRef: body.evidenceRef,
+        actorUserId: session.userId,
+        actorRole: session.role,
+      });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+    const empSeparate = path.match(/^\/api\/v1\/platform\/hr\/employees\/([^/]+)\/separate$/);
+    if (method === "POST" && empSeparate) {
+      const r = await separateEmployee(db, {
+        employeeId: decodeURIComponent(empSeparate[1]),
+        reason: body.reason,
         actorUserId: session.userId,
         actorRole: session.role,
       });
