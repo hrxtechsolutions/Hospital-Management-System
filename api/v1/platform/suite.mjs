@@ -14,6 +14,14 @@ import {
   separateEmployee,
 } from "../../../server/core/hr-service.mjs";
 import {
+  addEmployeeCredential,
+  verifyEmployeeCredential,
+  grantClinicalPrivilege,
+  evaluateClinicalActionAuthorization,
+  scanAndCreateExpiryReviewTasks,
+  issueAppointmentLetter,
+} from "../../../server/core/credential-service.mjs";
+import {
   ADMIN_TIER_RIGHTS,
   evaluateGovernanceAction,
   getLocationHierarchy,
@@ -248,6 +256,64 @@ export default async function handler(req, res) {
         [recipient],
       );
       return ok(res, { notifications: rows.rows });
+    }
+
+    // ── D1-07 Credentials, Privileges, Review Tasks & Letters ──────────────
+    if (method === "POST" && path === "/api/v1/platform/hr/credentials") {
+      const r = await addEmployeeCredential(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    if (method === "GET" && path === "/api/v1/platform/hr/credentials") {
+      const empId = req.query?.employeeId ? String(req.query.employeeId) : null;
+      const rows = await db.query(
+        `SELECT id, employee_id AS "employeeId", credential_type AS "credentialType",
+                license_number AS "licenseNumber", issuing_authority AS "issuingAuthority",
+                issued_date AS "issuedDate", expiry_date AS "expiryDate", document_ref AS "documentRef",
+                verification_status AS "verificationStatus", submitted_by AS "submittedBy",
+                verified_by AS "verifiedBy", verified_at AS "verifiedAt"
+         FROM hr_employee_credentials
+         WHERE ($1::text IS NULL OR employee_id = $1)
+         ORDER BY created_at DESC`,
+        [empId],
+      );
+      return ok(res, { credentials: rows.rows });
+    }
+    const credVerify = path.match(/^\/api\/v1\/platform\/hr\/credentials\/([^/]+)\/verify$/);
+    if (method === "POST" && credVerify) {
+      const r = await verifyEmployeeCredential(db, {
+        credentialId: decodeURIComponent(credVerify[1]),
+        decision: body.decision || "Verified",
+        rejectionReason: body.rejectionReason,
+        approverUserId: session.userId,
+        approverRole: session.role,
+      });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/privileges") {
+      const r = await grantClinicalPrivilege(db, { ...body, approverUserId: session.userId, approverRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/privileges/check") {
+      if (!body.employeeId || !body.privilegeCode) return fail(res, "VALIDATION_ERROR", "employeeId and privilegeCode are required.");
+      const d = await evaluateClinicalActionAuthorization(db, { employeeId: body.employeeId, privilegeCode: body.privilegeCode });
+      return d.allowed ? ok(res, d) : fail(res, "FORBIDDEN", d.reason);
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/credentials/scan-expiry") {
+      const r = await scanAndCreateExpiryReviewTasks(db, { actorUserId: session.userId, actorRole: session.role });
+      return ok(res, r.data);
+    }
+    if (method === "GET" && path === "/api/v1/platform/hr/review-tasks") {
+      const rows = await db.query(
+        `SELECT id, employee_id AS "employeeId", credential_id AS "credentialId",
+                task_type AS "taskType", due_date AS "dueDate", status, assigned_role AS "assignedRole",
+                created_at AS "createdAt"
+         FROM hr_credential_review_tasks ORDER BY created_at DESC LIMIT 100`,
+      );
+      return ok(res, { tasks: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/letters") {
+      const r = await issueAppointmentLetter(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
     }
 
     // ── Governance (D1-05) ─────────────────────────────────────────────────
