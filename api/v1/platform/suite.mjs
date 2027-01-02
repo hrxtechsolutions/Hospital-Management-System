@@ -193,7 +193,9 @@ export default async function handler(req, res) {
       const empId = decodeURIComponent(chkList[1]);
       const rows = await db.query(
         `SELECT id, item_key AS "itemKey", item_label AS "itemLabel", is_completed AS "isCompleted",
-                completed_by AS "completedBy", completed_at AS "completedAt"
+                completed_by AS "completedBy", completed_at AS "completedAt",
+                evidence_note AS "evidenceNote", evidence_ref AS "evidenceRef",
+                verified_by AS "verifiedBy", verified_at AS "verifiedAt"
          FROM hr_onboarding_checklists WHERE employee_id = $1 ORDER BY created_at ASC`,
         [empId],
       );
@@ -205,10 +207,25 @@ export default async function handler(req, res) {
         employeeId: decodeURIComponent(chkToggle[1]),
         itemId: decodeURIComponent(chkToggle[2]),
         isCompleted: Boolean(body.isCompleted),
+        evidenceNote: body.evidenceNote,
+        evidenceRef: body.evidenceRef,
         actorUserId: session.userId,
         actorRole: session.role,
       });
       return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+    if (method === "GET" && path === "/api/v1/platform/hr/notifications") {
+      const recipient = req.query?.email ? String(req.query.email).toLowerCase() : null;
+      const rows = await db.query(
+        `SELECT id, recipient_email AS "recipientEmail", recipient_name AS "recipientName",
+                stage, entity_id AS "entityId", subject, body_text AS "bodyText",
+                delivery_status AS "deliveryStatus", provider, created_at AS "createdAt"
+         FROM hr_email_notifications
+         WHERE ($1::text IS NULL OR recipient_email = $1)
+         ORDER BY created_at DESC LIMIT 100`,
+        [recipient],
+      );
+      return ok(res, { notifications: rows.rows });
     }
 
     // ── Governance (D1-05) ─────────────────────────────────────────────────

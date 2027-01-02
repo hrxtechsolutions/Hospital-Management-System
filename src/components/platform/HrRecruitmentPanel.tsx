@@ -9,6 +9,7 @@ import {
   getHrEmployeeChecklist,
   listHrApplicants,
   listHrEmployees,
+  listHrNotifications,
   listHrOffers,
   listHrRequisitions,
   listHrVacancies,
@@ -17,7 +18,9 @@ import {
   type HrApplicantRow,
   type HrChecklistItem,
   type HrEmployee,
+  type HrNotificationRow,
   type HrOfferRow,
+  type HrProvisionedLogin,
   type HrRequisitionRow,
   type HrVacancyRow,
 } from "../../api/platform";
@@ -59,6 +62,15 @@ export function HrRecruitmentPanel() {
   const [applicants, setApplicants] = useState<HrApplicantRow[]>([]);
   const [offers, setOffers] = useState<HrOfferRow[]>([]);
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
+  const [notifications, setNotifications] = useState<HrNotificationRow[]>([]);
+  const [lastProvisioned, setLastProvisioned] = useState<{
+    employeeCode: string;
+    fullName: string;
+    login: HrProvisionedLogin;
+  } | null>(null);
+  const [evidenceDrafts, setEvidenceDrafts] = useState<
+    Record<string, { note: string; ref: string }>
+  >({});
 
   // Selected IDs
   const [reqId, setReqId] = useState("");
@@ -84,18 +96,20 @@ export function HrRecruitmentPanel() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [reqData, vacData, appData, offData, empData] = await Promise.all([
+      const [reqData, vacData, appData, offData, empData, notifData] = await Promise.all([
         listHrRequisitions(),
         listHrVacancies(),
         listHrApplicants(),
         listHrOffers(),
         listHrEmployees(),
+        listHrNotifications(),
       ]);
       setRequisitions(reqData.requisitions);
       setVacancies(vacData.vacancies);
       setApplicants(appData.applicants);
       setOffers(offData.offers);
       setEmployees(empData.employees);
+      setNotifications(notifData.notifications);
     } catch (err) {
       setFeedback({
         kind: "err",
@@ -121,21 +135,32 @@ export function HrRecruitmentPanel() {
     }
   }
 
-  async function onToggleChecklist(item: HrChecklistItem) {
+  async function onToggleChecklist(item: HrChecklistItem, forceSaveEvidence = false) {
     if (!selectedEmp) return;
     setBusy(true);
     setFeedback(null);
+    const draft = evidenceDrafts[item.id];
+    const nextDone = forceSaveEvidence ? item.isCompleted : !item.isCompleted;
     try {
-      const res = await toggleHrChecklistItem(selectedEmp.id, item.id, !item.isCompleted);
+      const res = await toggleHrChecklistItem(
+        selectedEmp.id,
+        item.id,
+        nextDone,
+        draft
+          ? { evidenceNote: draft.note, evidenceRef: draft.ref }
+          : undefined,
+      );
       setChecklist((prev) => prev.map((c) => (c.id === item.id ? res.item : c)));
       setSelectedEmp((prev) => (prev ? { ...prev, status: res.employeeStatus } : prev));
       setEmployees((prev) =>
         prev.map((e) => (e.id === selectedEmp.id ? { ...e, status: res.employeeStatus } : e)),
       );
-      if (res.pendingCount === 0) {
+      if (forceSaveEvidence) {
+        setFeedback({ kind: "ok", text: `Saved prerequisite details for "${item.itemLabel}".` });
+      } else if (res.pendingCount === 0) {
         setFeedback({
           kind: "ok",
-          text: `${selectedEmp.fullName} completed all onboarding tasks and is now Active.`,
+          text: `${selectedEmp.fullName} completed all onboarding prerequisites and is now Active.`,
         });
       }
     } catch (err) {
@@ -282,9 +307,18 @@ export function HrRecruitmentPanel() {
     setFeedback(null);
     try {
       const res = await approveHrOfferAndHire(offerId.trim());
+      if (res.provisionedLogin) {
+        setLastProvisioned({
+          employeeCode: res.employee.employee_code,
+          fullName: res.employee.full_name,
+          login: res.provisionedLogin,
+        });
+      }
       setFeedback({
         kind: "ok",
-        text: `Hired ${res.employee.full_name} as ${res.employee.employee_code} with ${res.checklist.length} onboarding tasks.`,
+        text: `Hired ${res.employee.full_name} as ${res.employee.employee_code} with ${res.checklist.length} onboarding tasks${
+          res.provisionedLogin?.created ? " and a live platform login" : ""
+        }.`,
       });
       await refreshAll();
     } catch (err) {
@@ -540,11 +574,11 @@ export function HrRecruitmentPanel() {
               <button type="submit" disabled={busy} className={PRIMARY_BTN_CLS}>
                 Create Offer
               </button>
-              <div className="mt-1 flex flex-wrap gap-2 border-t border-line/70 pt-2.5">
+              <div className="mt-1 flex flex-col gap-2 border-t border-line/70 pt-2.5 sm:flex-row">
                 <select
                   value={offerId}
                   onChange={(e) => setOfferId(e.target.value)}
-                  className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary sm:min-h-9"
+                  className="min-h-10 w-full min-w-0 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary sm:min-h-9"
                 >
                   <option value="">Select offer to approve…</option>
                   {offers.map((o) => (
@@ -569,6 +603,54 @@ export function HrRecruitmentPanel() {
 
       <div className="grid gap-4 lg:col-span-7">
         <FeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
+
+        {lastProvisioned && (
+          <SectionCard
+            title={`Platform Login Provisioned · ${lastProvisioned.fullName}`}
+            subtitle={`Employee Code: ${lastProvisioned.employeeCode} · Welcome email queued/sent.`}
+            actions={
+              <button
+                type="button"
+                onClick={() => setLastProvisioned(null)}
+                className={SECONDARY_BTN_CLS}
+              >
+                Dismiss
+              </button>
+            }
+          >
+            <div className="grid gap-1.5 rounded-lg border border-primary/25 bg-primary-soft/60 p-3 text-xs text-ink">
+              <div>
+                <span className="font-semibold">Login Email:</span> {lastProvisioned.login.email}
+              </div>
+              <div>
+                <span className="font-semibold">Assigned Role:</span> {lastProvisioned.login.role}
+              </div>
+              {lastProvisioned.login.temporaryPassword ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    <span className="font-semibold">Temporary Password:</span>{" "}
+                    <code className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-primary">
+                      {lastProvisioned.login.temporaryPassword}
+                    </code>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigator.clipboard?.writeText(
+                        `Email: ${lastProvisioned.login.email}\nPassword: ${lastProvisioned.login.temporaryPassword}`,
+                      )
+                    }
+                    className={SECONDARY_BTN_CLS}
+                  >
+                    Copy Credentials
+                  </button>
+                </div>
+              ) : (
+                <div className="text-muted">Linked to existing account (password unchanged).</div>
+              )}
+            </div>
+          </SectionCard>
+        )}
 
         <SectionCard
           title="Employee Master"
@@ -650,34 +732,106 @@ export function HrRecruitmentPanel() {
             {checklist.length === 0 ? (
               <EmptyState title="No checklist items" description="No tasks generated for this employee." />
             ) : (
-              <ul className="grid gap-1.5 text-xs">
-                {checklist.map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas/60 px-3 py-2"
-                  >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-ink">
-                      <input
-                        type="checkbox"
-                        checked={item.isCompleted}
-                        disabled={busy}
-                        onChange={() => void onToggleChecklist(item)}
-                        className="size-4 shrink-0 accent-primary"
-                      />
-                      <span className={item.isCompleted ? "line-through text-muted" : ""}>
-                        {item.itemLabel}
-                      </span>
-                    </label>
-                    <StatusBadge
-                      status={item.isCompleted ? "Done" : "Pending"}
-                      tone={item.isCompleted ? "ok" : "warn"}
-                    />
-                  </li>
-                ))}
+              <ul className="grid gap-2 text-xs">
+                {checklist.map((item) => {
+                  const draft = evidenceDrafts[item.id] ?? {
+                    note: item.evidenceNote || "",
+                    ref: item.evidenceRef || "",
+                  };
+                  return (
+                    <li
+                      key={item.id}
+                      className="grid gap-2 rounded-lg border border-line bg-canvas/60 px-3 py-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-ink">
+                          <input
+                            type="checkbox"
+                            checked={item.isCompleted}
+                            disabled={busy}
+                            onChange={() => void onToggleChecklist(item)}
+                            className="size-4 shrink-0 accent-primary"
+                          />
+                          <span className={item.isCompleted ? "line-through text-muted" : "font-medium"}>
+                            {item.itemLabel}
+                          </span>
+                        </label>
+                        <StatusBadge
+                          status={item.isCompleted ? "Done" : "Pending"}
+                          tone={item.isCompleted ? "ok" : "warn"}
+                        />
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                        <input
+                          placeholder="Prerequisite note (e.g. License # / Verified)"
+                          value={draft.note}
+                          onChange={(e) =>
+                            setEvidenceDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: { ...draft, note: e.target.value },
+                            }))
+                          }
+                          className="min-h-9 rounded-md border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary"
+                        />
+                        <input
+                          placeholder="Document ref / URL (optional)"
+                          value={draft.ref}
+                          onChange={(e) =>
+                            setEvidenceDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: { ...draft, ref: e.target.value },
+                            }))
+                          }
+                          className="min-h-9 rounded-md border border-line bg-white px-2.5 text-xs text-ink outline-none focus:border-primary"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void onToggleChecklist(item, true)}
+                          className={SECONDARY_BTN_CLS}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </SectionCard>
         )}
+
+        <SectionCard
+          title="Candidate Email Notifications"
+          subtitle="Every application, interview, offer, and hire-credentials email is logged here."
+        >
+          {notifications.length === 0 ? (
+            <EmptyState
+              title="No emails logged yet"
+              description="Candidate updates will appear here automatically at each hiring stage."
+            />
+          ) : (
+            <div className="grid gap-2">
+              {notifications.slice(0, 8).map((n) => (
+                <div
+                  key={n.id}
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-line bg-canvas/50 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-ink">{n.subject}</div>
+                    <div className="text-[11px] text-muted">
+                      To: {n.recipientEmail} · Stage: {n.stage} · {new Date(n.createdAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <StatusBadge
+                    status={n.deliveryStatus}
+                    tone={n.deliveryStatus === "Sent" ? "ok" : n.deliveryStatus === "Queued" ? "warn" : "err"}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </SectionCard>
       </div>
     </div>
   );

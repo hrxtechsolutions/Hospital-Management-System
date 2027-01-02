@@ -248,6 +248,31 @@ export interface HrChecklistItem {
   isCompleted: boolean;
   completedBy: string | null;
   completedAt: string | null;
+  evidenceNote?: string | null;
+  evidenceRef?: string | null;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+}
+
+export interface HrNotificationRow {
+  id: string;
+  recipientEmail: string;
+  recipientName: string | null;
+  stage: string;
+  entityId: string | null;
+  subject: string;
+  bodyText: string;
+  deliveryStatus: string;
+  provider: string;
+  createdAt: string;
+}
+
+export interface HrProvisionedLogin {
+  userId: string;
+  email: string;
+  role: string;
+  temporaryPassword: string | null;
+  created: boolean;
 }
 
 export function createHrRequisition(input: {
@@ -322,6 +347,8 @@ export function approveHrOfferAndHire(offerId: string) {
   return apiRequest<{
     employee: { id: string; employee_code: string; full_name: string; staff_category: string };
     checklist: Array<{ id: string; item_key: string; item_label: string; is_completed: boolean }>;
+    provisionedLogin?: HrProvisionedLogin | null;
+    notification?: { id: string; deliveryStatus: string; provider: string } | null;
   }>(`/api/v1/platform/hr/offers/${encodeURIComponent(offerId)}/approve`, { method: "POST" });
 }
 
@@ -391,9 +418,26 @@ export function getHrEmployeeChecklist(employeeId: string) {
   );
 }
 
-export function toggleHrChecklistItem(employeeId: string, itemId: string, isCompleted: boolean) {
+export function toggleHrChecklistItem(
+  employeeId: string,
+  itemId: string,
+  isCompleted: boolean,
+  evidence?: { evidenceNote?: string; evidenceRef?: string },
+) {
   return apiRequest<{ item: HrChecklistItem; pendingCount: number; employeeStatus: string }>(
     `/api/v1/platform/hr/employees/${encodeURIComponent(employeeId)}/checklist/${encodeURIComponent(itemId)}`,
-    { method: "PATCH", body: JSON.stringify({ isCompleted }) },
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        isCompleted,
+        ...(evidence?.evidenceNote !== undefined ? { evidenceNote: evidence.evidenceNote } : {}),
+        ...(evidence?.evidenceRef !== undefined ? { evidenceRef: evidence.evidenceRef } : {}),
+      }),
+    },
   );
+}
+
+export function listHrNotifications(email?: string) {
+  const qs = email ? `?email=${encodeURIComponent(email)}` : "";
+  return apiRequest<{ notifications: HrNotificationRow[] }>(`/api/v1/platform/hr/notifications${qs}`);
 }

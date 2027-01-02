@@ -1399,7 +1399,9 @@ app.get("/api/v1/platform/hr/employees/:id/checklist", requireAuth(), async (req
   try {
     const rows = await pool.query(
       `SELECT id, item_key AS "itemKey", item_label AS "itemLabel", is_completed AS "isCompleted",
-              completed_by AS "completedBy", completed_at AS "completedAt"
+              completed_by AS "completedBy", completed_at AS "completedAt",
+              evidence_note AS "evidenceNote", evidence_ref AS "evidenceRef",
+              verified_by AS "verifiedBy", verified_at AS "verifiedAt"
        FROM hr_onboarding_checklists
        WHERE employee_id = $1
        ORDER BY created_at ASC`,
@@ -1417,12 +1419,33 @@ app.patch("/api/v1/platform/hr/employees/:id/checklist/:itemId", requireAuth(), 
       employeeId: req.params.id,
       itemId: req.params.itemId,
       isCompleted: Boolean(req.body?.isCompleted),
+      evidenceNote: req.body?.evidenceNote,
+      evidenceRef: req.body?.evidenceRef,
       actorUserId: req.auth?.userId,
       actorRole: req.auth?.role,
       requestId: req.requestId,
     });
     if (!r.ok) return sendError(res, r.code, r.error);
     return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/notifications", requireAuth(), async (req, res) => {
+  try {
+    const recipient = req.query.email ? String(req.query.email).toLowerCase() : null;
+    const rows = await pool.query(
+      `SELECT id, recipient_email AS "recipientEmail", recipient_name AS "recipientName",
+              stage, entity_id AS "entityId", subject, body_text AS "bodyText",
+              delivery_status AS "deliveryStatus", provider, created_at AS "createdAt"
+       FROM hr_email_notifications
+       WHERE ($1::text IS NULL OR recipient_email = $1)
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [recipient],
+    );
+    return sendSuccess(res, { notifications: rows.rows });
   } catch (err) {
     return sendError(res, "INTERNAL_ERROR", err.message);
   }
