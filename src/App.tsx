@@ -1432,12 +1432,14 @@ function Workspace({
                   onClick={() => setDeptFinanceOpen(false)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-canvas"
                 >
-                  <Icon name="arrow-left" size={14} />
+                  <span className="inline-flex rotate-180">
+                    <Icon name="arrow" size={14} />
+                  </span>
                   Back
                 </button>
                 <div className="flex items-center gap-2.5">
                   <span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary">
-                    <Icon name="credit-card" size={19} />
+                    <Icon name="wallet" size={19} />
                   </span>
                   <div>
                     <h1 className="!text-lg font-bold leading-tight tracking-[-0.02em]">
@@ -1608,7 +1610,7 @@ function Workspace({
                                 : section === "Files"
                                   ? "file"
                                   : section === ("Finance & Billing" as any)
-                                    ? "credit-card"
+                                    ? "wallet"
                                     : pageIcon(section)
                       }
                       size={19}
