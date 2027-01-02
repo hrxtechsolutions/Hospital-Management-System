@@ -10,6 +10,7 @@ import {
   D5V1PaymentsLedgerPanel,
   D5V1OpsExtraPanel,
 } from "./D5V1Panels";
+import { D503BillingExtensionsPanel } from "./D503Panels";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -241,7 +242,7 @@ export function D5RoleWorkspace({ role, location }: { role: Role; location: stri
       </div>
 
       {tab === "tariffs" ? <D5V1TariffsPanel /> :
-       tab === "charges" ? <D5V1ChargesInvoicesPanel /> :
+       tab === "charges" ? <div className="space-y-6"><D5V1ChargesInvoicesPanel /><D503BillingExtensionsPanel /></div> :
        tab === "payers" ? <D5V1PayersClearancePanel /> :
        tab === "ledger" ? <D5V1PaymentsLedgerPanel /> :
        tab === "ops-extra" ? <D5V1OpsExtraPanel role={role} /> : (

@@ -52,3 +52,47 @@ export async function fetchD5Resource<T>(_role: Role, path: string): Promise<T |
     return null;
   }
 }
+
+// --- D5-03 Billing Extensions ---
+async function d5Fetch(path: string, init?: RequestInit) {
+  const res = await fetch(path, {
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+    ...init,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const d503Api = {
+  getTariffCategories: () => d5Fetch("/api/d5/v3/tariffs/categories"),
+  getTariffHistory: (serviceCode: string) => d5Fetch(`/api/d5/v3/tariffs/${encodeURIComponent(serviceCode)}/history`),
+  setTariffStatus: (id: string, isActive: boolean) =>
+    d5Fetch(`/api/d5/v3/tariffs/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
+  createOpdCharge: (body: Record<string, unknown>) =>
+    d5Fetch("/api/d5/v3/opd/charges", { method: "POST", body: JSON.stringify(body) }),
+  createIpdCharge: (body: Record<string, unknown>) =>
+    d5Fetch("/api/d5/v3/ipd/charges", { method: "POST", body: JSON.stringify(body) }),
+  getEstimates: () => d5Fetch("/api/d5/v3/estimates"),
+  createEstimate: (body: Record<string, unknown>) =>
+    d5Fetch("/api/d5/v3/estimates", { method: "POST", body: JSON.stringify(body) }),
+  approveEstimate: (id: string) =>
+    d5Fetch(`/api/d5/v3/estimates/${encodeURIComponent(id)}/approve`, { method: "POST", body: JSON.stringify({}) }),
+  convertEstimate: (id: string) =>
+    d5Fetch(`/api/d5/v3/estimates/${encodeURIComponent(id)}/convert`, { method: "POST", body: JSON.stringify({}) }),
+  getPackages: () => d5Fetch("/api/d5/v3/packages"),
+  createPackage: (body: Record<string, unknown>) =>
+    d5Fetch("/api/d5/v3/packages", { method: "POST", body: JSON.stringify(body) }),
+  getDiscounts: () => d5Fetch("/api/d5/v3/discounts"),
+  createDiscount: (body: Record<string, unknown>) =>
+    d5Fetch("/api/d5/v3/discounts", { method: "POST", body: JSON.stringify(body) }),
+  decideDiscount: (id: string, decision: "Approved" | "Rejected") =>
+    d5Fetch(`/api/d5/v3/discounts/${encodeURIComponent(id)}/decision`, { method: "POST", body: JSON.stringify({ decision }) }),
+  getInvoiceReconciliation: (id: string) =>
+    d5Fetch(`/api/d5/v3/invoices/${encodeURIComponent(id)}/reconciliation`),
+  getDepartmentFinance: (department: string) =>
+    d5Fetch(`/api/d5/v3/department-finance?department=${encodeURIComponent(department)}`),
+};

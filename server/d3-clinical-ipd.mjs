@@ -10,6 +10,7 @@
  */
 
 import express from "express";
+import { dispatchFinanceEvent } from "./d5-event-hooks.mjs";
 import { createEventEnvelope } from "./core/events.mjs";
 
 function getActor(req) {
@@ -462,6 +463,10 @@ export function createD3Router(pool, broadcast, broadcastDomainEvent) {
       );
 
       await client.query("COMMIT");
+      await dispatchFinanceEvent(pool, {
+        eventType: "D2_IPD_ADMISSION",
+        payload: { id: admId, encounterId: encounterId || admId, patientId, amountPaise: 0 },
+      }).catch(() => {});
       await logActivity(pool, req.hmsActor.role, `Reconciled ${tempPatientId} → ${patientId} (${recId})`);
       emitDomain("emergency.temp_identity.reconciled", req.params.id, req, { tempPatientId, reconciledPatientId: patientId, reconciliationId: recId });
       broadcast("update", { resource: "d3-emergency", id: req.params.id });
@@ -558,6 +563,10 @@ export function createD3Router(pool, broadcast, broadcastDomainEvent) {
       }
 
       await client.query("COMMIT");
+      await dispatchFinanceEvent(pool, {
+        eventType: "D2_IPD_ADMISSION",
+        payload: { id: admId, encounterId: encounterId || admId, patientId, amountPaise: 0 },
+      }).catch(() => {});
       await logActivity(pool, req.hmsActor.role, `IPD Admission created · ${admId} (${patientId})${assignedBedId ? ` · Bed ${assignedBedId}` : ""}`);
       emitDomain("admission.created", admId, req, { admissionId: admId, patientId, encounterId: encounterId || null, department, careUnit: unit, bedId: assignedBedId });
       if (assignedBedId) {
@@ -642,6 +651,10 @@ export function createD3Router(pool, broadcast, broadcastDomainEvent) {
       );
 
       await client.query("COMMIT");
+      await dispatchFinanceEvent(pool, {
+        eventType: "D2_IPD_ADMISSION",
+        payload: { id: admId, encounterId: encounterId || admId, patientId, amountPaise: 0 },
+      }).catch(() => {});
       await logActivity(pool, req.hmsActor.role, `Bed transfer · ${admissionId}: ${fromBedId || "None"} → ${toBedId}`);
       emitDomain("bed.transferred", transferId, req, { transferId, admissionId, patientId, fromBedId: fromBedId || null, toBedId });
       emitDomain("bed.occupied", toBedId, req, { bedId: toBedId, admissionId, patientId });
@@ -794,6 +807,10 @@ export function createD3Router(pool, broadcast, broadcastDomainEvent) {
         [id, admissionId || null, patientId, procedureName.trim(), theatreRoom, surgeonName, anesthetistName || null, scheduledAt],
       );
       await logActivity(pool, req.hmsActor.role, `OT scheduled · ${id} (${procedureName}) · ${theatreRoom}`);
+      await dispatchFinanceEvent(pool, {
+        eventType: "D2_OT_PROCEDURE",
+        payload: { id, encounterId: admissionId || id, patientId, amountPaise: 0 },
+      }).catch(() => {});
       emitDomain("surgery.scheduled", id, req, { procedureId: id, patientId, procedureName, theatreRoom, scheduledAt });
       broadcast("update", { resource: "d3-ot", id });
       res.status(201).json({ ok: true, procedure: inserted.rows[0] });
@@ -892,6 +909,10 @@ export function createD3Router(pool, broadcast, broadcastDomainEvent) {
       }
 
       await client.query("COMMIT");
+      await dispatchFinanceEvent(pool, {
+        eventType: "D2_IPD_ADMISSION",
+        payload: { id: admId, encounterId: encounterId || admId, patientId, amountPaise: 0 },
+      }).catch(() => {});
       await logActivity(pool, req.hmsActor.role, `Clinical discharge · ${disId} (${adm.rows[0].patient_id}) · Bed ${vacatedBedId || "None"} marked VACATED`);
       emitDomain("admission.discharged", admissionId, req, { admissionId, dischargeId: disId, patientId: adm.rows[0].patient_id, disposition });
       emitDomain("clinical.discharged", disId, req, { admissionId, dischargeId: disId, patientId: adm.rows[0].patient_id, disposition, vacatedBedId, independentOfPayment: true });
@@ -901,6 +922,58 @@ export function createD3Router(pool, broadcast, broadcastDomainEvent) {
       }
       broadcast("update", { resource: "d3-discharges", id: disId });
       res.status(201).json({ ok: true, discharge: inserted.rows[0], vacatedBedId });
+    } catch (err) {
+      await client.query("ROLLBACK");
+      res.status(500).json({ ok: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // D3 Pharmacy Dispensing (atomic stock reduction + post-COMMIT D5-03 charge event)
+  router.post("/d3/pharmacy/dispense", requireRole(["Pharmacy", "Admin"]), async (req, res) => {
+    const { patientId, encounterId, stockId, serviceCode, quantity, unitPricePaise = 0, isInternalTransfer = false } = req.body || {};
+    const qty = Number(quantity);
+    if (!patientId || !encounterId || !stockId || !Number.isInteger(qty) || qty <= 0) {
+      return res.status(400).json({ ok: false, error: "patientId, encounterId, stockId, and positive integer quantity are required." });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const stock = await client.query(`SELECT id, name, quantity FROM pharmacy_items WHERE id = $1 FOR UPDATE`, [stockId]);
+      if (!stock.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ ok: false, error: "Pharmacy stock item not found." });
+      }
+      if (Number(stock.rows[0].quantity || 0) < qty) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ ok: false, error: "Insufficient pharmacy stock." });
+      }
+      await client.query(`UPDATE pharmacy_items SET quantity = quantity - $1 WHERE id = $2`, [qty, stockId]);
+      const dispenseId = `DSP-${Date.now()}`;
+      await client.query(
+        `INSERT INTO pharmacy_items (id, name, kind, patient_id, stock_ref, quantity, dispensed_date, status)
+         VALUES ($1,$2,'Dispense',$3,$4,$5,$6,'Dispensed')`,
+        [dispenseId, stock.rows[0].name, patientId, stockId, qty, new Date().toISOString().slice(0, 10)],
+      );
+      await client.query("COMMIT");
+
+      let financeEvent = { ok: true, action: "skipped", reason: "Internal stock transfer" };
+      if (!isInternalTransfer) {
+        financeEvent = await dispatchFinanceEvent(pool, {
+          eventType: "D3_PHARMACY_DISPENSE",
+          payload: {
+            id: dispenseId,
+            encounterId,
+            patientId,
+            serviceCode: serviceCode || stock.rows[0].name,
+            totalPaise: qty * Number(unitPricePaise || 0),
+            amountPaise: qty * Number(unitPricePaise || 0),
+          },
+        }).catch(() => ({ ok: false, action: "error" }));
+      }
+      await logActivity(pool, req.hmsActor.role, `Pharmacy dispense · ${dispenseId} (${qty}x ${stock.rows[0].name})`);
+      res.status(201).json({ ok: true, dispenseId, financeEvent });
     } catch (err) {
       await client.query("ROLLBACK");
       res.status(500).json({ ok: false, error: err.message });

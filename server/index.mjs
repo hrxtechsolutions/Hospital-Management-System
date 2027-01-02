@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import pg from "pg";
 import { createD5Router } from "./d5-routes.mjs";
 import { createD501Router } from "./d5-01-routes.mjs";
+import { createD503Router } from "./d5-03-routes.mjs";
 import { createD2Router } from "./d2-patient-opd.mjs";
 import { createD3Router } from "./d3-clinical-ipd.mjs";
 import { requestIdMiddleware, sendSuccess, sendError, errorHandler } from "./core/http.mjs";
@@ -1340,6 +1341,7 @@ app.get("/api/v1/platform/hr/employees/:id/checklist", requireAuth(), async (req
 
 app.use("/api/d5", createD5Router(pool, broadcast, verifySessionToken));
 app.use("/api/d5/v1", createD501Router(pool, verifySessionToken));
+app.use("/api/d5/v3", createD503Router(pool, verifySessionToken));
 
 app.use(errorHandler);
 

@@ -11,6 +11,7 @@
  */
 
 import express from "express";
+import { dispatchFinanceEvent } from "./d5-event-hooks.mjs";
 
 function getActor(req) {
   return {
@@ -604,6 +605,13 @@ export function createD2Router(pool, broadcast) {
       );
       if (!updated.rowCount) return res.status(404).json({ ok: false, error: "NOT_FOUND", message: "Encounter not found." });
       await pool.query(`INSERT INTO activity_logs (role, event) VALUES ($1, $2)`, [role, `Updated consultation ${req.params.encounterId}`]);
+      if (Boolean(b.sign)) {
+        const enc = updated.rows[0];
+        await dispatchFinanceEvent(pool, {
+          eventType: "D2_OPD_CONSULTATION",
+          payload: { id: enc.id, encounterId: enc.id, patientId: enc.patient_id, serviceCode: "CONS-OPD", amountPaise: 50000 },
+        }).catch(() => {});
+      }
       broadcast?.("update", { resource: "encounters", id: req.params.encounterId });
       res.json({ ok: true, encounter: updated.rows[0] });
     } catch (err) {
@@ -622,6 +630,11 @@ export function createD2Router(pool, broadcast) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Signed','PendingVerification') RETURNING *`,
         [id, req.params.encounterId, b.patientId, userId, b.category || "Laboratory", b.testName, b.indication || null, b.priority || "Routine"],
       );
+      const ord = inserted.rows[0];
+      await dispatchFinanceEvent(pool, {
+        eventType: String(ord.category || "").toLowerCase().includes("radiology") ? "D2_RADIOLOGY_ORDER" : "D2_LAB_ORDER",
+        payload: { id: ord.id, encounterId: ord.encounter_id, patientId: ord.patient_id, serviceCode: ord.test_name, amountPaise: 0 },
+      }).catch(() => {});
       broadcast?.("update", { resource: "orders", id });
       res.status(201).json({ ok: true, order: inserted.rows[0] });
     } catch (err) {

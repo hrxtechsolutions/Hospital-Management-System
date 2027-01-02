@@ -8,6 +8,7 @@ import { D2PatientWorkspace } from "./components/D2PatientWorkspace";
 import { D2OpdWorkspace } from "./components/D2OpdWorkspace";
 import { D2PatientPortal } from "./components/D2PatientPortal";
 import { D5RoleWorkspace, EnhancedCashierPanel } from "./components/D5Workspaces";
+import { DepartmentFinancePanel } from "./components/DepartmentFinancePanel";
 import { D3ClinicalWorkspace } from "./components/D3ClinicalWorkspace";
 import { LiveOnboardingPanel } from "./components/PlatformAdminPanel";
 import { PlatformSuitePanel } from "./components/PlatformSuitePanel";
@@ -979,6 +980,7 @@ function Workspace({
   const [section, setSection] = useState<
     Area | "Approvals" | "Departments" | "Operations" | "QR Booking" | "Files" | "Reports" | "Activity" | null
   >(null);
+  const [deptFinanceOpen, setDeptFinanceOpen] = useState(false);
   const [activeDesk, setActiveDesk] = useState<DeskName | null>(null);
   const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">(
     notificationPermission,
@@ -1421,6 +1423,39 @@ function Workspace({
       <div className="mx-auto max-w-[1140px] px-4 py-3.5 sm:px-6 sm:py-4">
         {d5ActiveHash && ["Finance", "Insurance", "Dietitian", "Kitchen", "Housekeeping", "Laundry", "Maintenance", "Security", "Logistics"].includes(role) ? (
           <D5RoleWorkspace role={role} location={location} />
+        ) : deptFinanceOpen && ["Lab", "Doctor", "Nurse", "Pharmacy", "Radiology"].includes(role) ? (
+          <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(37,42,38,0.05)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-canvas/55 px-5 py-4">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setDeptFinanceOpen(false)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-canvas"
+                >
+                  <Icon name="arrow-left" size={14} />
+                  Back
+                </button>
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary">
+                    <Icon name="credit-card" size={19} />
+                  </span>
+                  <div>
+                    <h1 className="!text-lg font-bold leading-tight tracking-[-0.02em]">
+                      Finance &amp; Billing
+                    </h1>
+                    <p className="text-xs text-muted">{locationDescription(location)}</p>
+                  </div>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+                <Icon name="building" size={13} />
+                {location}
+              </span>
+            </div>
+            <div className="p-5">
+              <DepartmentFinancePanel department={role === "Doctor" ? "OPD" : role === "Nurse" ? "IPD" : role} />
+            </div>
+          </section>
         ) : section === null ? (
           <div className="mx-auto grid max-w-[1060px] gap-3">
             {/* Calm personalized header */}
@@ -1521,6 +1556,18 @@ function Workspace({
                       </strong>
                     </button>
                   ))}
+                  {["Lab", "Doctor", "Nurse", "Pharmacy", "Radiology"].includes(role) && (
+                    <button
+                      type="button"
+                      onClick={() => setDeptFinanceOpen(true)}
+                      className="group flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-2xl border border-line bg-white px-3 py-3.5 text-center shadow-[0_2px_10px_rgba(37,42,38,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_12px_24px_rgba(40,107,74,0.11)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    >
+                      <TileArt name="Billing" />
+                      <strong className="text-[13px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+                        Finance &amp; Billing
+                      </strong>
+                    </button>
+                  )}
                 </div>
               );
             })()}
@@ -1560,14 +1607,16 @@ function Workspace({
                                 ? "building"
                                 : section === "Files"
                                   ? "file"
-                                  : pageIcon(section)
+                                  : section === ("Finance & Billing" as any)
+                                    ? "credit-card"
+                                    : pageIcon(section)
                       }
                       size={19}
                     />
                   </span>
                   <div>
                     <h1 className="!text-lg font-bold leading-tight tracking-[-0.02em]">
-                      {section === "Operations" && activeDesk ? activeDesk : label(section)}
+                      {section === "Operations" && activeDesk ? activeDesk : section === ("Finance & Billing" as any) ? "Finance & Billing" : label(section)}
                     </h1>
                     <p className="text-xs text-muted">{locationDescription(location)}</p>
                   </div>
@@ -1696,6 +1745,10 @@ function Workspace({
                   );
                 }}
               />
+            ) : section === ("Finance & Billing" as any) ? (
+              <div className="p-5">
+                <DepartmentFinancePanel department={role === "Doctor" ? "OPD" : role === "Nurse" ? "IPD" : role} />
+              </div>
             ) : section === "Approvals" ? (
               <ApprovalsPanel
                 items={scopedApprovals}
