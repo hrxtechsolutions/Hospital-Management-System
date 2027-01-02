@@ -1594,7 +1594,7 @@ function Workspace({
             )}
             {role === "HR" && (
               <div className="mt-4">
-                <PlatformSuitePanel />
+                <PlatformSuitePanel role="HR" defaultOpen />
               </div>
             )}
           </div>
@@ -2021,7 +2021,7 @@ function Workspace({
                           onCreated={(msg) => setToast(msg)}
                         />
                       )}
-                      <PlatformSuitePanel />
+                      <PlatformSuitePanel role={role} />
                     </div>
                   )}
                   {area === "Admissions" && (

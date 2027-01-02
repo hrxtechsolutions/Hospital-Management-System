@@ -1,0 +1,317 @@
+import pg from "pg";
+import { verifySessionToken } from "../../../server/core/auth.mjs";
+import { validateDbSession } from "../../../server/core/session-service.mjs";
+import {
+  createRequisition,
+  approveRequisition,
+  createVacancy,
+  addApplicant,
+  recordInterview,
+  createOffer,
+  approveOfferAndHire,
+  toggleOnboardingChecklistItem,
+} from "../../../server/core/hr-service.mjs";
+import {
+  ADMIN_TIER_RIGHTS,
+  evaluateGovernanceAction,
+  getLocationHierarchy,
+  upsertVersionedSetting,
+  createFacilityOverride,
+  proposeServiceCatalogueItem,
+  approveServiceCatalogueItem,
+} from "../../../server/core/governance-service.mjs";
+import {
+  loadActorScope,
+  grantEmergencyAccess,
+  reviewEmergencyAccess,
+} from "../../../server/core/scope-guard.mjs";
+import { evaluateAccess } from "../../../shared/rbac/access-policy.ts";
+
+const { Pool } = pg;
+let pool;
+function getPool() {
+  if (!pool) {
+    pool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+      max: 2,
+    });
+  }
+  return pool;
+}
+
+const SESSION_SECRET = process.env.HMS_SESSION_SECRET || "niramio-dev-session-secret-change-in-prod";
+
+const STATUS_MAP = {
+  VALIDATION_ERROR: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  INTERNAL_ERROR: 500,
+};
+
+function ok(res, data, status = 200) {
+  return res.status(status).json({ ok: true, data });
+}
+
+function fail(res, code, message) {
+  return res.status(STATUS_MAP[code] || 500).json({ ok: false, error: { code, message } });
+}
+
+function parseBody(req) {
+  if (!req.body) return {};
+  if (typeof req.body === "string") {
+    try {
+      return JSON.parse(req.body || "{}");
+    } catch {
+      return {};
+    }
+  }
+  return req.body;
+}
+
+export default async function handler(req, res) {
+  try {
+    const db = getPool();
+    const session = await validateDbSession(db, verifySessionToken(req.headers.cookie, SESSION_SECRET));
+    if (!session) return fail(res, "UNAUTHORIZED", "Authentication required.");
+
+    const rawUrl = (req.url || "").split("?")[0];
+    const queryPath = req.query?.__path ? `/api/v1/platform/${String(req.query.__path).replace(/^\/+/, "")}` : "";
+    const path = (queryPath || rawUrl).replace(/\/+$/, "");
+    const method = (req.method || "GET").toUpperCase();
+    const body = parseBody(req);
+
+    // ── HR (D1-06) ─────────────────────────────────────────────────────────
+    if (method === "GET" && path === "/api/v1/platform/hr/requisitions") {
+      const status = req.query?.status ? String(req.query.status) : null;
+      const rows = await db.query(
+        `SELECT id, branch_id AS "branchId", department_id AS "departmentId", role_code AS "roleCode",
+                staff_category AS "staffCategory", title, headcount, justification, status,
+                requested_by AS "requestedBy", approved_by AS "approvedBy", created_at AS "createdAt"
+         FROM hr_requisitions
+         WHERE ($1::text IS NULL OR status = $1)
+         ORDER BY created_at DESC LIMIT 100`,
+        [status],
+      );
+      return ok(res, { requisitions: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/requisitions") {
+      const r = await createRequisition(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    const reqApprove = path.match(/^\/api\/v1\/platform\/hr\/requisitions\/([^/]+)\/approve$/);
+    if (method === "POST" && reqApprove) {
+      const r = await approveRequisition(db, {
+        requisitionId: decodeURIComponent(reqApprove[1]),
+        approverUserId: session.userId,
+        approverRole: session.role,
+        decision: body.decision || "Approved",
+      });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+
+    if (method === "GET" && path === "/api/v1/platform/hr/vacancies") {
+      const rows = await db.query(
+        `SELECT id, requisition_id AS "requisitionId", branch_id AS "branchId", department_id AS "departmentId",
+                title, status, published_at AS "publishedAt"
+         FROM hr_vacancies ORDER BY created_at DESC LIMIT 100`,
+      );
+      return ok(res, { vacancies: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/vacancies") {
+      const r = await createVacancy(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+
+    if (method === "GET" && path === "/api/v1/platform/hr/applicants") {
+      const vacancyId = req.query?.vacancyId ? String(req.query.vacancyId) : null;
+      const rows = await db.query(
+        `SELECT id, vacancy_id AS "vacancyId", full_name AS "fullName", email, phone, stage, created_at AS "createdAt"
+         FROM hr_applicants
+         WHERE ($1::text IS NULL OR vacancy_id = $1)
+         ORDER BY created_at DESC LIMIT 100`,
+        [vacancyId],
+      );
+      return ok(res, { applicants: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/applicants") {
+      const r = await addApplicant(db, body);
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+
+    if (method === "POST" && path === "/api/v1/platform/hr/interviews") {
+      const r = await recordInterview(db, { ...body, interviewerUserId: body.interviewerUserId || session.userId });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+
+    if (method === "GET" && path === "/api/v1/platform/hr/offers") {
+      const status = req.query?.status ? String(req.query.status) : null;
+      const rows = await db.query(
+        `SELECT o.id, o.applicant_id AS "applicantId", a.full_name AS "applicantName", a.email AS "applicantEmail",
+                o.role_code AS "roleCode", o.staff_category AS "staffCategory", o.salary_cents AS "salaryCents",
+                o.joining_date AS "joiningDate", o.status, o.proposed_by AS "proposedBy", o.approved_by AS "approvedBy"
+         FROM hr_offers o JOIN hr_applicants a ON a.id = o.applicant_id
+         WHERE ($1::text IS NULL OR o.status = $1)
+         ORDER BY o.created_at DESC LIMIT 100`,
+        [status],
+      );
+      return ok(res, { offers: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/offers") {
+      const r = await createOffer(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    const offerApprove = path.match(/^\/api\/v1\/platform\/hr\/offers\/([^/]+)\/approve$/);
+    if (method === "POST" && offerApprove) {
+      const r = await approveOfferAndHire(db, {
+        offerId: decodeURIComponent(offerApprove[1]),
+        approverUserId: session.userId,
+        approverRole: session.role,
+      });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+
+    if (method === "GET" && path === "/api/v1/platform/hr/employees") {
+      const branchId = req.query?.branchId ? String(req.query.branchId) : null;
+      const category = req.query?.staffCategory ? String(req.query.staffCategory) : null;
+      const rows = await db.query(
+        `SELECT id, employee_code AS "employeeCode", offer_id AS "offerId", full_name AS "fullName",
+                email, phone, role_code AS "roleCode", staff_category AS "staffCategory",
+                branch_id AS "branchId", department_id AS "departmentId", joining_date AS "joiningDate", status
+         FROM hr_employees
+         WHERE ($1::text IS NULL OR branch_id = $1)
+           AND ($2::text IS NULL OR staff_category = $2)
+         ORDER BY created_at DESC`,
+        [branchId, category],
+      );
+      return ok(res, { employees: rows.rows });
+    }
+    const chkList = path.match(/^\/api\/v1\/platform\/hr\/employees\/([^/]+)\/checklist$/);
+    if (method === "GET" && chkList) {
+      const empId = decodeURIComponent(chkList[1]);
+      const rows = await db.query(
+        `SELECT id, item_key AS "itemKey", item_label AS "itemLabel", is_completed AS "isCompleted",
+                completed_by AS "completedBy", completed_at AS "completedAt"
+         FROM hr_onboarding_checklists WHERE employee_id = $1 ORDER BY created_at ASC`,
+        [empId],
+      );
+      return ok(res, { employeeId: empId, items: rows.rows });
+    }
+    const chkToggle = path.match(/^\/api\/v1\/platform\/hr\/employees\/([^/]+)\/checklist\/([^/]+)$/);
+    if (method === "PATCH" && chkToggle) {
+      const r = await toggleOnboardingChecklistItem(db, {
+        employeeId: decodeURIComponent(chkToggle[1]),
+        itemId: decodeURIComponent(chkToggle[2]),
+        isCompleted: Boolean(body.isCompleted),
+        actorUserId: session.userId,
+        actorRole: session.role,
+      });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+
+    // ── Governance (D1-05) ─────────────────────────────────────────────────
+    if (method === "GET" && path === "/api/v1/platform/governance/hierarchy") {
+      const branchId = req.query?.branchId ? String(req.query.branchId) : null;
+      const departmentId = req.query?.departmentId ? Number(req.query.departmentId) : null;
+      return ok(res, await getLocationHierarchy(db, { branchId, departmentId }));
+    }
+    if (method === "GET" && path === "/api/v1/platform/governance/role-matrix") {
+      return ok(res, { tiers: ADMIN_TIER_RIGHTS });
+    }
+    if (method === "POST" && path === "/api/v1/platform/governance/settings") {
+      const { scopeType, scopeId, settingKey, settingValue, changeReason } = body;
+      const action = scopeType === "platform" ? "platform_setting" : "hospital_setting";
+      const actorScope = await loadActorScope(db, session.userId, session.role);
+      const gov = evaluateGovernanceAction({
+        actorRole: session.role,
+        actorBranchIds: actorScope.branchIds,
+        actorDepartmentIds: actorScope.departmentIds,
+        action,
+        target: { departmentId: scopeType === "department" ? Number(scopeId) : null },
+      });
+      if (!gov.allowed) return fail(res, "FORBIDDEN", gov.reason);
+      const r = await upsertVersionedSetting(db, { scopeType, scopeId, settingKey, settingValue, changeReason, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    const setHist = path.match(/^\/api\/v1\/platform\/governance\/settings\/([^/]+)\/history$/);
+    if (method === "GET" && setHist) {
+      const key = decodeURIComponent(setHist[1]);
+      const rows = await db.query(
+        `SELECT id, scope_type AS "scopeType", scope_id AS "scopeId", setting_key AS "settingKey",
+                setting_value AS "settingValue", version, is_active AS "isActive",
+                change_reason AS "changeReason", updated_by AS "updatedBy", created_at AS "createdAt"
+         FROM versioned_settings WHERE setting_key = $1 ORDER BY version DESC LIMIT 50`,
+        [key],
+      );
+      return ok(res, { key, versions: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/governance/overrides") {
+      const actorScope = await loadActorScope(db, session.userId, session.role);
+      const gov = evaluateGovernanceAction({
+        actorRole: session.role,
+        actorBranchIds: actorScope.branchIds,
+        actorDepartmentIds: actorScope.departmentIds,
+        action: "facility_override",
+        target: { branchId: body.branchId || null, departmentId: body.departmentId || null },
+      });
+      if (!gov.allowed) return fail(res, "FORBIDDEN", gov.reason);
+      const r = await createFacilityOverride(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    if (method === "POST" && path === "/api/v1/platform/governance/catalogue") {
+      const r = await proposeServiceCatalogueItem(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    const catApprove = path.match(/^\/api\/v1\/platform\/governance\/catalogue\/([^/]+)\/approve$/);
+    if (method === "POST" && catApprove) {
+      const gov = evaluateGovernanceAction({ actorRole: session.role, action: "approve_catalogue" });
+      if (!gov.allowed) return fail(res, "FORBIDDEN", gov.reason);
+      const r = await approveServiceCatalogueItem(db, { itemId: decodeURIComponent(catApprove[1]), approverUserId: session.userId, approverRole: session.role });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+
+    // ── Break-Glass (D1-04) ────────────────────────────────────────────────
+    if (method === "POST" && path === "/api/v1/platform/emergency-access/grant") {
+      const r = await grantEmergencyAccess(db, {
+        userId: session.userId,
+        userRole: session.role,
+        patientId: body.patientId,
+        branchId: body.branchId || "BRN-001",
+        reason: body.reason,
+        durationMinutes: body.durationMinutes,
+      });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    if (method === "GET" && path === "/api/v1/platform/emergency-access/review-queue") {
+      const perm = evaluateAccess({ userId: session.userId, roles: [session.role], hospitalId: "HOSP-1", branchIds: ["BRN-001"] }, "audit_logs", "read", {});
+      if (!perm.allowed) return fail(res, "FORBIDDEN", perm.reason || "Permission denied.");
+      const rows = await db.query(
+        `SELECT id, user_id AS "userId", user_role AS "userRole", patient_id AS "patientId",
+                branch_id AS "branchId", reason, granted_at AS "grantedAt", expires_at AS "expiresAt",
+                revoked_at AS "revokedAt", reviewed_by AS "reviewedBy", review_status AS "reviewStatus",
+                review_notes AS "reviewNotes"
+         FROM emergency_access_grants ORDER BY granted_at DESC LIMIT 100`,
+      );
+      return ok(res, { grants: rows.rows });
+    }
+    const emReview = path.match(/^\/api\/v1\/platform\/emergency-access\/([^/]+)\/review$/);
+    if (method === "POST" && emReview) {
+      const perm = evaluateAccess({ userId: session.userId, roles: [session.role], hospitalId: "HOSP-1", branchIds: ["BRN-001"] }, "audit_logs", "read", {});
+      if (!perm.allowed) return fail(res, "FORBIDDEN", perm.reason || "Permission denied.");
+      const r = await reviewEmergencyAccess(db, {
+        grantId: decodeURIComponent(emReview[1]),
+        reviewerUserId: session.userId,
+        reviewerRole: session.role,
+        reviewStatus: body.reviewStatus,
+        reviewNotes: body.reviewNotes,
+      });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+
+    return fail(res, "NOT_FOUND", `Route not found: ${method} ${path}`);
+  } catch (err) {
+    return fail(res, "INTERNAL_ERROR", err.message);
+  }
+}

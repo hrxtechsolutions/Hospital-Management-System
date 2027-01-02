@@ -3,5 +3,19 @@
     "deploymentEnabled": {
       "d5": false
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/v1/platform/hr/:path*",
+      "destination": "/api/v1/platform/suite?__path=hr/:path*"
+    },
+    {
+      "source": "/api/v1/platform/governance/:path*",
+      "destination": "/api/v1/platform/suite?__path=governance/:path*"
+    },
+    {
+      "source": "/api/v1/platform/emergency-access/:path*",
+      "destination": "/api/v1/platform/suite?__path=emergency-access/:path*"
+    }
+  ]
 }
