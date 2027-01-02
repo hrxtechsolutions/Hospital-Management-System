@@ -29,6 +29,15 @@ import {
   approveShiftSwap,
 } from "../../../server/core/roster-service.mjs";
 import {
+  getOrInitLeaveBalances,
+  submitLeaveRequest,
+  approveLeaveRequest,
+  submitAttendanceCorrection,
+  approveAttendanceCorrection,
+  upsertSalaryStructure,
+  generateVersionedPayrollInput,
+} from "../../../server/core/leave-payroll-service.mjs";
+import {
   ADMIN_TIER_RIGHTS,
   evaluateGovernanceAction,
   getLocationHierarchy,
@@ -377,6 +386,75 @@ export default async function handler(req, res) {
     if (method === "POST" && swpApprove) {
       const r = await approveShiftSwap(db, { swapId: decodeURIComponent(swpApprove[1]), approverUserId: session.userId, approverRole: session.role, decision: body.decision || "Approved" });
       return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+
+    // ── D1-09 Leave, Attendance Corrections & Versioned Payroll Inputs ─────
+    if (method === "GET" && path === "/api/v1/platform/hr/leaves/balances") {
+      const employeeId = req.query?.employeeId ? String(req.query.employeeId) : "";
+      if (!employeeId) return fail(res, "VALIDATION_ERROR", "employeeId is required.");
+      const year = req.query?.year ? Number(req.query.year) : new Date().getUTCFullYear();
+      const r = await getOrInitLeaveBalances(db, { employeeId, year });
+      return ok(res, r.data);
+    }
+    if (method === "GET" && path === "/api/v1/platform/hr/leaves") {
+      const empId = req.query?.employeeId ? String(req.query.employeeId) : null;
+      const rows = await db.query(
+        `SELECT id, employee_id AS "employeeId", leave_type AS "leaveType", start_date AS "startDate",
+                end_date AS "endDate", days::float AS days, reason, status,
+                requested_by AS "requestedBy", approved_by AS "approvedBy"
+         FROM hr_leave_requests WHERE ($1::text IS NULL OR employee_id = $1) ORDER BY created_at DESC LIMIT 100`,
+        [empId],
+      );
+      return ok(res, { leaves: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/leaves") {
+      const r = await submitLeaveRequest(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    const lvApprove = path.match(/^\/api\/v1\/platform\/hr\/leaves\/([^/]+)\/approve$/);
+    if (method === "POST" && lvApprove) {
+      const r = await approveLeaveRequest(db, { leaveRequestId: decodeURIComponent(lvApprove[1]), decision: body.decision || "Approved", approverUserId: session.userId, approverRole: session.role });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+    if (method === "GET" && path === "/api/v1/platform/hr/attendance/corrections") {
+      const rows = await db.query(
+        `SELECT id, attendance_id AS "attendanceId", employee_id AS "employeeId",
+                corrected_clock_in AS "correctedClockIn", corrected_clock_out AS "correctedClockOut",
+                reason, status, requested_by AS "requestedBy", approved_by AS "approvedBy"
+         FROM hr_attendance_corrections ORDER BY created_at DESC LIMIT 100`,
+      );
+      return ok(res, { corrections: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/attendance/corrections") {
+      const r = await submitAttendanceCorrection(db, { ...body, actorUserId: session.userId });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    const acApprove = path.match(/^\/api\/v1\/platform\/hr\/attendance\/corrections\/([^/]+)\/approve$/);
+    if (method === "POST" && acApprove) {
+      const r = await approveAttendanceCorrection(db, { correctionId: decodeURIComponent(acApprove[1]), decision: body.decision || "Approved", approverUserId: session.userId, approverRole: session.role });
+      return r.ok ? ok(res, r.data) : fail(res, r.code, r.error);
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/salary-structures") {
+      const r = await upsertSalaryStructure(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
+    }
+    if (method === "GET" && path === "/api/v1/platform/hr/payroll-inputs") {
+      const empId = req.query?.employeeId ? String(req.query.employeeId) : null;
+      const rows = await db.query(
+        `SELECT id, employee_id AS "employeeId", pay_period AS "payPeriod", version,
+                base_salary_cents AS "baseSalaryCents", overtime_minutes AS "overtimeMinutes",
+                overtime_pay_cents AS "overtimePayCents", unpaid_leave_days::float AS "unpaidLeaveDays",
+                unpaid_leave_deduction_cents AS "unpaidLeaveDeductionCents",
+                allowances_cents AS "allowancesCents", deductions_cents AS "deductionsCents",
+                net_pay_cents AS "netPayCents", is_active AS "isActive", status
+         FROM hr_payroll_inputs WHERE ($1::text IS NULL OR employee_id = $1) ORDER BY created_at DESC LIMIT 100`,
+        [empId],
+      );
+      return ok(res, { payrollInputs: rows.rows });
+    }
+    if (method === "POST" && path === "/api/v1/platform/hr/payroll-inputs") {
+      const r = await generateVersionedPayrollInput(db, { ...body, actorUserId: session.userId, actorRole: session.role });
+      return r.ok ? ok(res, r.data, 201) : fail(res, r.code, r.error);
     }
 
     // ── Governance (D1-05) ─────────────────────────────────────────────────
