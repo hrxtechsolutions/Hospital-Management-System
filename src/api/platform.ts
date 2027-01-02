@@ -653,3 +653,103 @@ export function approveHrSwap(swapId: string, decision: "Approved" | "Rejected")
     { method: "POST", body: JSON.stringify({ decision }) },
   );
 }
+
+// ---------------------------------------------------------------------------
+// D1-09: Leave Balances, Approvals, Attendance Corrections & Payroll Inputs
+// ---------------------------------------------------------------------------
+export interface HrLeaveBalanceRow {
+  id: string;
+  employeeId: string;
+  leaveType: string;
+  year: number;
+  allocatedDays: number;
+  usedDays: number;
+  remainingDays: number;
+}
+
+export interface HrLeaveRequestRow {
+  id: string;
+  employeeId: string;
+  leaveType: string;
+  startDate: string;
+  endDate: string;
+  days: number;
+  reason: string | null;
+  status: string;
+  requestedBy: string;
+  approvedBy: string | null;
+}
+
+export interface HrPayrollInputRow {
+  id: string;
+  employeeId: string;
+  payPeriod: string;
+  version: number;
+  baseSalaryCents: number;
+  overtimeMinutes: number;
+  overtimePayCents: number;
+  unpaidLeaveDays: number;
+  unpaidLeaveDeductionCents: number;
+  allowancesCents: number;
+  deductionsCents: number;
+  netPayCents: number;
+  isActive: boolean;
+  status: string;
+}
+
+export function getHrLeaveBalances(employeeId: string, year?: number) {
+  const qs = new URLSearchParams({ employeeId, ...(year ? { year: String(year) } : {}) });
+  return apiRequest<{ balances: HrLeaveBalanceRow[] }>(`/api/v1/platform/hr/leaves/balances?${qs}`);
+}
+
+export function listHrLeaves() {
+  return apiRequest<{ leaves: HrLeaveRequestRow[] }>("/api/v1/platform/hr/leaves");
+}
+
+export function submitHrLeave(input: {
+  employeeId: string;
+  leaveType: string;
+  startDate: string;
+  endDate: string;
+  reason?: string;
+}) {
+  return apiRequest<HrLeaveRequestRow>("/api/v1/platform/hr/leaves", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function approveHrLeave(leaveId: string, decision: "Approved" | "Rejected") {
+  return apiRequest<{ request: HrLeaveRequestRow; affectedRosters: number }>(
+    `/api/v1/platform/hr/leaves/${encodeURIComponent(leaveId)}/approve`,
+    { method: "POST", body: JSON.stringify({ decision }) },
+  );
+}
+
+export function upsertHrSalaryStructure(input: {
+  employeeId: string;
+  baseSalaryCents: number;
+  allowancesCents?: number;
+  deductionsCents?: number;
+  effectiveFrom: string;
+}) {
+  return apiRequest<{ id: string; version: number; isActive: boolean }>(
+    "/api/v1/platform/hr/salary-structures",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function listHrPayrollInputs() {
+  return apiRequest<{ payrollInputs: HrPayrollInputRow[] }>("/api/v1/platform/hr/payroll-inputs");
+}
+
+export function generateHrPayrollInput(input: {
+  employeeId: string;
+  payPeriod: string;
+  unpaidLeaveDays?: number;
+}) {
+  return apiRequest<HrPayrollInputRow>("/api/v1/platform/hr/payroll-inputs", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}

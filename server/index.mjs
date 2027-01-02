@@ -92,6 +92,15 @@ import {
   requestShiftSwap,
   approveShiftSwap,
 } from "./core/roster-service.mjs";
+import {
+  getOrInitLeaveBalances,
+  submitLeaveRequest,
+  approveLeaveRequest,
+  submitAttendanceCorrection,
+  approveAttendanceCorrection,
+  upsertSalaryStructure,
+  generateVersionedPayrollInput,
+} from "./core/leave-payroll-service.mjs";
 import { ENTITY_OWNERSHIP, DOMAINS } from "../shared/contracts/ownership.ts";
 
 const { Pool } = pg;
@@ -1726,6 +1735,159 @@ app.post("/api/v1/platform/hr/swaps/:id/approve", requireAuth(), async (req, res
     });
     if (!r.ok) return sendError(res, r.code, r.error);
     return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+// D1-09: Leave Balances/Approvals, Attendance Corrections, Salary Structures & Versioned Payroll Inputs
+app.get("/api/v1/platform/hr/leaves/balances", requireAuth(), async (req, res) => {
+  try {
+    const employeeId = req.query.employeeId ? String(req.query.employeeId) : "";
+    if (!employeeId) return sendError(res, "VALIDATION_ERROR", "employeeId is required.");
+    const year = req.query.year ? Number(req.query.year) : new Date().getUTCFullYear();
+    const r = await getOrInitLeaveBalances(pool, { employeeId, year });
+    return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/leaves", requireAuth(), async (req, res) => {
+  try {
+    const empId = req.query.employeeId ? String(req.query.employeeId) : null;
+    const rows = await pool.query(
+      `SELECT id, employee_id AS "employeeId", leave_type AS "leaveType", start_date AS "startDate",
+              end_date AS "endDate", days::float AS days, reason, status,
+              requested_by AS "requestedBy", approved_by AS "approvedBy"
+       FROM hr_leave_requests
+       WHERE ($1::text IS NULL OR employee_id = $1)
+       ORDER BY created_at DESC LIMIT 100`,
+      [empId],
+    );
+    return sendSuccess(res, { leaves: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/leaves", requireAuth(), async (req, res) => {
+  try {
+    const r = await submitLeaveRequest(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/leaves/:id/approve", requireAuth(), async (req, res) => {
+  try {
+    const r = await approveLeaveRequest(pool, {
+      leaveRequestId: req.params.id,
+      decision: req.body?.decision || "Approved",
+      approverUserId: req.auth?.userId,
+      approverRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/attendance/corrections", requireAuth(), async (_req, res) => {
+  try {
+    const rows = await pool.query(
+      `SELECT id, attendance_id AS "attendanceId", employee_id AS "employeeId",
+              corrected_clock_in AS "correctedClockIn", corrected_clock_out AS "correctedClockOut",
+              reason, status, requested_by AS "requestedBy", approved_by AS "approvedBy"
+       FROM hr_attendance_corrections ORDER BY created_at DESC LIMIT 100`,
+    );
+    return sendSuccess(res, { corrections: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/attendance/corrections", requireAuth(), async (req, res) => {
+  try {
+    const r = await submitAttendanceCorrection(pool, { ...req.body, actorUserId: req.auth?.userId });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/attendance/corrections/:id/approve", requireAuth(), async (req, res) => {
+  try {
+    const r = await approveAttendanceCorrection(pool, {
+      correctionId: req.params.id,
+      decision: req.body?.decision || "Approved",
+      approverUserId: req.auth?.userId,
+      approverRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/salary-structures", requireAuth(), async (req, res) => {
+  try {
+    const r = await upsertSalaryStructure(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.get("/api/v1/platform/hr/payroll-inputs", requireAuth(), async (req, res) => {
+  try {
+    const empId = req.query.employeeId ? String(req.query.employeeId) : null;
+    const rows = await pool.query(
+      `SELECT id, employee_id AS "employeeId", pay_period AS "payPeriod", version,
+              base_salary_cents AS "baseSalaryCents", overtime_minutes AS "overtimeMinutes",
+              overtime_pay_cents AS "overtimePayCents", unpaid_leave_days::float AS "unpaidLeaveDays",
+              unpaid_leave_deduction_cents AS "unpaidLeaveDeductionCents",
+              allowances_cents AS "allowancesCents", deductions_cents AS "deductionsCents",
+              net_pay_cents AS "netPayCents", is_active AS "isActive", status
+       FROM hr_payroll_inputs
+       WHERE ($1::text IS NULL OR employee_id = $1)
+       ORDER BY created_at DESC LIMIT 100`,
+      [empId],
+    );
+    return sendSuccess(res, { payrollInputs: rows.rows });
+  } catch (err) {
+    return sendError(res, "INTERNAL_ERROR", err.message);
+  }
+});
+
+app.post("/api/v1/platform/hr/payroll-inputs", requireAuth(), async (req, res) => {
+  try {
+    const r = await generateVersionedPayrollInput(pool, {
+      ...req.body,
+      actorUserId: req.auth?.userId,
+      actorRole: req.auth?.role,
+      requestId: req.requestId,
+    });
+    if (!r.ok) return sendError(res, r.code, r.error);
+    return sendSuccess(res, r.data, 201);
   } catch (err) {
     return sendError(res, "INTERNAL_ERROR", err.message);
   }
